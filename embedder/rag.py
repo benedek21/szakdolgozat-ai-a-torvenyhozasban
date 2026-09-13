@@ -1,0 +1,376 @@
+import os
+import sys
+import requests
+import psycopg2
+import numpy as np
+from sentence_transformers import SentenceTransformer, CrossEncoder
+from dotenv import load_dotenv
+
+load_dotenv()
+DB_URL = os.getenv("DATABASE_URL")
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+
+EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
+# EMBEDDING_MODEL = "BAAI/bge-m3"
+RERANK_MODEL    = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+LLM_MODEL       = "qwen2.5:7b"
+# LLM_MODEL     = "llama3.2:3b"
+# LLM_MODEL     = "qwen2.5:3b"
+
+RETRIEVAL_LIMIT = 3
+SEARCH_MODE     = "rerank"  # "dense" / "hybrid" / "rerank" / "mmr"
+SHOW_VALIDATION = True      # False esetén csak a válasz jelenik meg
+
+# lazy loading: az embedding modell csak az első híváskor töltődik be
+# így nem töltődik be újra minden kérdésnél
+_embedding_model = None
+
+def get_embedding_model():
+    global _embedding_model
+    if _embedding_model is None:
+        print(f"Embedding modell betöltése: {EMBEDDING_MODEL}")
+        _embedding_model = SentenceTransformer(EMBEDDING_MODEL)
+        print("Embedding modell betöltve.")
+    return _embedding_model
+
+def detect_law_filter(query: str):
+    # megpróbálja azonosítani melyik törvényre vonatkozik a kérdés
+    # ha nem egyértelmű, None-t ad vissza és mindkét törvényben keres
+    query_lower = query.lower()
+    if any(w in query_lower for w in ["áfa", "általános forgalmi", "forgalmi adó", "áfá"]):
+        return "AFA"
+    if any(w in query_lower for w in ["szja", "személyi jövedelemadó", "jövedelemadó", "személyi"]):
+        return "SZJA"
+    return None
+
+def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    import datetime
+    if target_date is None:
+        target_date = datetime.date.today()
+        
+    if law_filter:
+        cursor.execute("""
+            WITH version_dates AS (
+                SELECT id AS version_id, law_id, valid_from,
+                    (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
+                FROM law_versions
+            )
+            SELECT l.short_name, vd.valid_from, vd.valid_to, ls.section_number, dc.chunk_text,
+                   1 - (dc.embedding <=> %s::vector) AS similarity
+            FROM document_chunks dc
+            JOIN law_sections ls ON dc.section_id = ls.id
+            JOIN version_dates vd ON ls.version_id = vd.version_id
+            JOIN law_versions lv ON ls.version_id = lv.id
+            JOIN laws l ON lv.law_id = l.id
+            WHERE dc.embedding IS NOT NULL
+              AND l.topic = %s
+              AND lv.valid_from <= %s::date
+            ORDER BY dc.embedding <=> %s::vector
+            LIMIT %s;
+        """, (embedding, law_filter, target_date, embedding, limit))
+    else:
+        cursor.execute("""
+            WITH version_dates AS (
+                SELECT id AS version_id, law_id, valid_from,
+                    (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
+                FROM law_versions
+            )
+            SELECT l.short_name, vd.valid_from, vd.valid_to, ls.section_number, dc.chunk_text,
+                   1 - (dc.embedding <=> %s::vector) AS similarity
+            FROM document_chunks dc
+            JOIN law_sections ls ON dc.section_id = ls.id
+            JOIN version_dates vd ON ls.version_id = vd.version_id
+            JOIN law_versions lv ON ls.version_id = lv.id
+            JOIN laws l ON lv.law_id = l.id
+            WHERE dc.embedding IS NOT NULL
+              AND lv.valid_from <= %s::date
+            ORDER BY dc.embedding <=> %s::vector
+            LIMIT %s;
+        """, (embedding, target_date, embedding, limit))
+    return cursor.fetchall()
+
+def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    import datetime
+    if target_date is None:
+        target_date = datetime.date.today()
+        
+    embedding_str = "[" + ",".join(str(x) for x in embedding) + "]"
+    law_filter_clause = "AND l.topic = %s" if law_filter else ""
+    
+    params = [target_date]
+    if law_filter:
+        params.append(law_filter)
+    params += [query, limit]
+
+    sql = f"""
+        WITH version_dates AS (
+            SELECT id AS version_id, law_id, valid_from,
+                (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
+            FROM law_versions
+        ),
+        vector_scores AS (
+            SELECT dc.id,
+                   1 - (dc.embedding <=> '{embedding_str}'::vector) AS vec_score
+            FROM document_chunks dc
+            JOIN law_sections ls ON dc.section_id = ls.id
+            JOIN law_versions lv ON ls.version_id = lv.id
+            JOIN laws l ON lv.law_id = l.id
+            WHERE dc.embedding IS NOT NULL
+              AND lv.valid_from <= %s::date
+              {law_filter_clause}
+        ),
+        text_scores AS (
+            SELECT dc.id,
+                   ts_rank(to_tsvector('simple', dc.chunk_text),
+                           plainto_tsquery('simple', %s)) AS txt_score
+            FROM document_chunks dc
+        ),
+        combined AS (
+            SELECT vs.id,
+                   (vs.vec_score * 0.7 + COALESCE(ts.txt_score, 0) * 0.3) AS combined_score
+            FROM vector_scores vs
+            LEFT JOIN text_scores ts ON vs.id = ts.id
+        )
+        SELECT l.short_name, vd.valid_from, vd.valid_to, ls.section_number, dc.chunk_text,
+               c.combined_score AS similarity
+        FROM combined c
+        JOIN document_chunks dc ON c.id = dc.id
+        JOIN law_sections ls ON dc.section_id = ls.id
+        JOIN version_dates vd ON ls.version_id = vd.version_id
+        JOIN law_versions lv ON ls.version_id = lv.id
+        JOIN laws l ON lv.law_id = l.id
+        ORDER BY c.combined_score DESC
+        LIMIT %s;
+    """
+    cursor.execute(sql, params)
+    return cursor.fetchall()
+
+def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    # Itt a nevesített paraméterátadás garantálja, hogy a limit és a target_date a helyére kerüljön
+    candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 3, target_date=target_date)
+    if not candidates:
+        return []
+    reranker = CrossEncoder(RERANK_MODEL)
+    pairs = [(query, row[4]) for row in candidates]
+    scores = reranker.predict(pairs)
+    ranked = sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)
+    return [(*row, score) for score, row in ranked[:limit]]
+
+def search_mmr(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, lambda_param=0.7, target_date=None):
+    # Itt is nevesített paraméterátadást alkalmazunk
+    candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 4, target_date=target_date)
+    if not candidates:
+        return []
+    model = get_embedding_model()
+    candidate_texts = [f"passage: {row[4]}" for row in candidates]
+    candidate_embeddings = model.encode(candidate_texts, normalize_embeddings=True)
+
+    selected_indices = []
+    remaining = list(range(len(candidates)))
+
+    while len(selected_indices) < limit and remaining:
+        if not selected_indices:
+            best = remaining[0]
+        else:
+            best = max(
+                remaining,
+                key=lambda i: lambda_param * candidates[i][5]
+                - (1 - lambda_param) * max(
+                    float(np.dot(candidate_embeddings[i], candidate_embeddings[j]))
+                    for j in selected_indices
+                )
+            )
+        selected_indices.append(best)
+        remaining.remove(best)
+
+    return [candidates[i] for i in selected_indices]
+
+def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode="rerank"):
+    # A retrieve immár csak egy tiszta elágazás (router), amely biztonságosan meghívja az alfüggvényeket
+    if search_mode == "dense":
+        return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date)
+    elif search_mode == "hybrid":
+        return search_hybrid(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+    elif search_mode == "rerank":
+        return search_rerank(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+    elif search_mode == "mmr":
+        return search_mmr(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+    else:
+        return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date)
+
+def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank"):
+    import time, datetime
+    start_time = time.time()
+    
+    if target_date is None:
+        target_date = datetime.date.today()
+        
+    law_filter = detect_law_filter(query)
+    model = get_embedding_model()
+    query_embedding = model.encode(f"query: {query}", normalize_embeddings=True).tolist()
+    
+    conn = psycopg2.connect(DB_URL)
+    cursor = conn.cursor()
+    
+    search_start = time.time()
+    
+    # FIGYELEM: Itt a javított hívás, ami már a target_date-et és a search_mode-ot is átadja!
+    results = retrieve(cursor, query_embedding, query, law_filter, target_date=target_date, search_mode=search_mode)
+    
+    search_time = (time.time() - search_start) * 1000
+    
+    if not results:
+        cursor.close()
+        conn.close()
+        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban.", "sources": [], "stats": None, "triad": None}
+        
+    context = build_context(results)
+    
+    sources = []
+    seen_sources = set()
+    for row in results:
+        short_name, valid_from, valid_to, section_number = row[0], row[1], row[2], row[3]
+        identifier = (short_name, section_number, valid_from)
+        if identifier not in seen_sources:
+            seen_sources.add(identifier)
+            valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
+            sources.append({
+                "law_name": short_name,
+                "paragraph": section_number,
+                "valid_from": valid_from.strftime("%Y.%m.%d"),
+                "valid_to": valid_to_str,
+                "year": valid_from.year
+            })
+            
+    gen_start = time.time()
+    answer = generate(query, context)
+    gen_time = time.time() - gen_start
+    
+    triad_scores = None
+    if run_validation:
+        from validator import validate
+        triad_scores = validate(query, context, answer)
+        
+    stats = {
+        "search_time": search_time,
+        "chunks_processed": len(results),
+        "generation_time": gen_time,
+        "search_mode": search_mode
+    }
+    
+    cursor.close()
+    conn.close()
+    
+    return {
+        "answer": answer,
+        "sources": sources,
+        "stats": stats,
+        "triad": triad_scores
+    }
+
+def build_context(results):
+    context_parts = []
+    for short_name, valid_from, valid_to, section_number, chunk_text, *_ in results:
+        valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
+        context_parts.append(
+            f"[{short_name} | {section_number} | Hatályos: {valid_from.strftime('%Y.%m.%d')} - {valid_to_str}]\n{chunk_text}"
+        )
+    return "\n\n".join(context_parts)
+
+def generate(query, context):
+    prompt = f"""Te egy magyar adójogi asszisztens vagy.
+    SZIGORÚ SZABÁLY: Kizárólag a FORRÁSSZÖVEGEK szakaszban szereplő szöveg alapján válaszolj. 
+    Ha a válasz nem szerepel a forrásban, írd: "A megadott forrásokban nem találtam választ."
+    NE használj saját tudást. NE hallucináld a választ. NE írj felsorolást, folyó szöveggel válaszolj.
+    UTASÍTÁS A RÉSZLETEZÉSRE: Válaszodat alaposan és részletesen fejtsd ki. Térj ki a kontextusban szereplő minden releváns feltételre, kivételre és jogszabályi hivatkozásra.
+
+FORRÁSSZÖVEGEK:
+{context}
+
+KÉRDÉS: {query}
+
+VÁLASZ:"""
+    try:
+        response = requests.post(
+            f"{OLLAMA_HOST}/api/generate",
+            json={
+                "model": LLM_MODEL,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0.1, "num_predict": 1024}
+            },
+            timeout=200
+        )
+        response.raise_for_status()
+        return response.json().get("response", "").strip()
+    except requests.exceptions.ConnectionError:
+        return f"HIBA: Nem sikerült csatlakozni az Ollama-hoz ({OLLAMA_HOST}). Ellenőrizd hogy fut-e az Ollama."
+    except Exception as e:
+        return f"HIBA: {e}"
+
+def ask(query):
+    print(f"\n{'=' * 60}")
+    print(f"Kérdés: {query}")
+    print(f"Keresési mód: {SEARCH_MODE.upper()}")
+    print(f"{'=' * 60}")
+
+    law_filter = detect_law_filter(query)
+    if law_filter:
+        print(f"Törvény szűrő: {law_filter}")
+    else:
+        print(f"Törvény szűrő: nincs (mindkét törvényben keres)")
+
+    model = get_embedding_model()
+    query_embedding = model.encode(f"query: {query}", normalize_embeddings=True).tolist()
+
+    conn = psycopg2.connect(DB_URL)
+    cursor = conn.cursor()
+    ### results = retrieve(cursor, query_embedding, query, law_filter)
+    results = retrieve(cursor, query_embedding, query, law_filter, search_mode=SEARCH_MODE)
+
+    if not results:
+        print("Nem találtam releváns szakaszt az adatbázisban.")
+        cursor.close()
+        conn.close()
+        return
+
+    context = build_context(results)
+
+    print("\nForrások:")
+    seen_sources = set()
+    for row in results:
+        short_name, valid_from, valid_to, section_number = row[0], row[1], row[2], row[3]
+        similarity = row[5] if len(row) > 5 else row[-1]
+        identifier = (short_name, section_number, valid_from)
+        if identifier not in seen_sources:
+            seen_sources.add(identifier)
+            valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
+            print(f"  {float(similarity):.3f} | {short_name} — {section_number} ({valid_from.strftime('%Y.%m.%d')} - {valid_to_str})")
+
+    print("\nVálasz generálása...")
+    answer = generate(query, context)
+    print(f"\nVÁLASZ:\n{answer}")
+
+    if SHOW_VALIDATION:
+        from validator import validate
+        scores = validate(query, context, answer)
+        print(f"\nRAG TRIAD Validáció:")
+        print(f"  Context Relevance:  {scores['context_relevance']:.2f} — mennyire releváns a visszakeresett szöveg")
+        print(f"  Groundedness:       {scores['groundedness']:.2f} — a válasz a forrásból következik-e")
+        print(f"  Answer Relevance:   {scores['answer_relevance']:.2f} — megválaszolja-e a kérdést")
+        avg = sum(scores.values()) / len(scores)
+        print(f"  Átlag:              {avg:.2f}")
+
+    cursor.close()
+    conn.close()
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        query = " ".join(sys.argv[1:])
+    else:
+        query = input("Kérdés: ").strip()
+        if not query:
+            print("Nem adtál meg kérdést.")
+            sys.exit(0)
+
+    ask(query)

@@ -1,0 +1,38 @@
+Hallgató neve: Horváth Benedek Ferenc	        
+Neptun kódja: NHIFES
+Email címe: hbenedek21@gmail.com            
+Konzulens(ek) neve: Gyires-Tóth Bálint    
+Önlab tantárgy kódja: BMEVITMAL04
+Tanév/félév:           2025/2026. 2. félév
+
+Feladat/téma címe: AI a törvényhozásban: Jogszabályi koherencia és mintázatok vizsgálata LLM-ekkel
+
+Tervezett munkafázisok a félév során:
+2-5. oktatási hét:
+  Irodalomkutatás a következő témakörökben:
+  - jogi informatika
+  - természetesnyelv-feldolgozás jogi környezetben
+  - jogi szövegek feldolgozása nagy nyelvi modellekkel
+  - keretrendszerek megismerése
+4-7. oktatási hét:
+  Adatgyűjtés a Nemzeti Jogszabálytár alapján scraper segítségével.
+  - Docker környezet kialakítása a Scrapernek illetve az adatbázisnak.
+  - Metaadatok kezelése a jogszabályokhoz
+6-10. oktatási hét:
+  A kinyert jogszabályi korpusz minőségi javítása és elemzése
+  - Scrapelt adatok tisztítása, redundancia eltávolítása, szegmentálás
+  - Felderitő adatelemzés folyamat: Jogszabályok összefüggésének elemzése
+  - Adatok előkészítése a vektorizáláshoz, szöveges mezők normalizálása
+8-12. oktatási hét:
+  Beágyazás-alapú szemantikus keresés és RAG prototípus építése
+  - Beágyazási vektorok generálása
+  - Referencia-rendszer kialakítása: nagy nyelvi modell alapú visszakeresési mechanizmus implementálása nagy nyelvi modell összefogó segítségével
+12. oktatási hét:
+  Nulladik verziós beszámoló készítése a konzulensnek az eddigi munkáról
+  - A rendszer architektúrájának és a válaszott modellek teljesítményének dokumentálása
+13. oktatási hét szerdáig:
+  Írásbeli beszámoló véglegesítés és beadása
+  - A nulladik verziós beszámoló hibáinak javítása, beszámoló véglegesítése
+  - Szóbeli beszámoló anyagának előkészítése
+14. oktatási hét:
+  - Szóbeli előadásra felkészülés, tanulságok levonása

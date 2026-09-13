@@ -1,0 +1,9 @@
+psycopg2-binary==2.9.9  # adatbázis kapcsolathoz
+python-dotenv==1.0.1    # környezeti változók kezeléséhez
+pymupdf==1.23.26        # pdf fájlok olvasásához
+jupyter
+pandas
+matplotlib
+seaborn
+
+

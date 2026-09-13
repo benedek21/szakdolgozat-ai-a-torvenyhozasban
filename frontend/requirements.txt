@@ -1,0 +1,7 @@
+streamlit==1.32.0
+psycopg2-binary
+requests
+sentence-transformers
+transformers
+torch
+python-dotenv

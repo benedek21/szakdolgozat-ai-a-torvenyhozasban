@@ -1,0 +1,268 @@
+# AI a törvényhozásban: Jogszabályi koherencia és mintázatok vizsgálata LLM-ekkel 
+
+**Ipari partner:** Nemzeti Adó- és Vámhivatal	
+
+A modern jogrendszerekben a jogszabályok folytonos növekedése és azok folyamatos, időbeli változása olyan komplexitást eredményez, amely manuális módszerekkel már nem kezelhető hatékonyan. Gyakoriak a rejtett ellentmondások és a strukturális anomáliák. A projekt célja ezen problémák orvoslása a legújabb, lokálisan futtatható nagy nyelvi modellek (LLM-ek) és szemantikus elemzési módszerek alkalmazásával. A fejlesztés eredményeként egy olyan prototípus jön létre, amely képes jelezni a potenciális koherencia-hibákat, illetve segíti a felhasználót az adott ügyhöz kapcsolódó releváns jogszabályok megtalálásában. A hallgató feladata a témához kapcsolódó nemzetközi szakirodalom megismerése után a releváns jogszabályi adatbázisok beszerzése, tisztítása, szegmentálása, vizualizációja és előkészítése a tanításhoz. A kísérletezés és fejlesztés során széleskörű teszteket kell végezni különböző szövegbeágyazási (embedding) technikákkal, klaszterezési eljárásokkal, valamint modell-finomhangolást (fine-tuning) kell végrehajtani jogi szöveg segítségével. A folyamat magában foglalja a modellek tervezését és objektív kiértékelését is, végül pedig az elért eredmények precíz dokumentálása és prezentálása zárja a projektet. Elvárások a jelentkezővel szemben: - Középhaladó szintű Python programozási ismeret. - Elkötelezettség a gépi tanulás és az adatelemzés iránt. - A nemzetközi szakirodalom és dokumentációk feldolgozásához elengedhetetlen az olvasási szintű angol nyelvtudás. - Heti rendszerességű, kitartó munkavégzés. - Precíz forráskód és dokumentáció készítése, az etikus adatkezelési elvek szigorú betartása. A munka együttműködésben zajlik a Nemzeti Adó- és Vámhivatal (NAV) Mesterséges Intelligencia Munkacsoportjával, így a hallgató valós, ipari és közigazgatási problémák megoldásán dolgozhat.
+
+**BME VIK - Önálló laboratórium (vitmal01)**
+
+**Készítette:** Horváth Benedek Ferenc ( NHIFES )
+
+---
+
+## Projektleírás
+A modern jogrendszerekben a jogszabályok folytonos növekedése olyan komplexitást eredményez, amely manuális módszerekkel már nem kezelhető. A projekt célja egy olyan prototípus létrehozása lokálisan futtatható nagy nyelvi modellekkel (LLM), amely képes jelezni a potenciális koherencia-hibákat, és segíti a releváns jogszabályok megtalálásában.
+
+## Technikai Architektúra
+A rendszer mikroszolgáltatás-alapú, konténerizált környezetben működik:
+* **Adatbázis:** PostgreSQL 15 + pgvector & pgadmin bővítmény
+* **Feldolgozó egység:** Python 3 alapú szkriptek
+* **Embedding modell:** `intfloat/multilingual-e5-large` (1024 dimenzió, GPU-n fut)
+* **LLM:** `qwen2.5:7b` & `llama3.2:3b` lokálisan futtatva Ollama-val
+* **NLI modell:** `mDeBERTa-v3-base-mli-xnli` - Groundedness méréséhez, lokálisan futtatva
+* **Adatforrás:** Nemzeti Jogszabálytár (ÁFA és SZJA törvények 2010–2027 közötti PDF verziói)
+
+---
+
+## Előfeltételek
+ 
+A rendszer futtatásához az alábbiak szükségesek:
+ 
+| Szoftver | Verzió | Leírás |
+| :--- | :--- | :--- |
+| Docker Desktop | legújabb | Konténerek futtatásához |
+| NVIDIA Container Toolkit | legújabb | GPU hozzáférés Dockerből |
+| Ollama | legújabb | Lokális LLM futtatásához |
+ 
+### Ollama telepítése (kötelező a RAG rendszerhez)
+ 
+1. Töltsd le és telepítsd: [ollama.com/download](https://ollama.com/download)
+2. Töltsd le a szükséges modelleket:
+```bash
+ollama pull qwen2.5:7b    # RAG generáláshoz
+ollama pull llama3.2:3b   # RAG Triad validációhoz
+```
+3. Ellenőrizd hogy fut-e:
+```bash
+ollama list
+```
+ 
+Az Ollama a háttérben fut (`localhost:11434`), a Docker konténerek a `host.docker.internal:11434` címen érik el.
+ 
+---
+
+## Adatbázis séma
+
+Az adatbázis 5 táblából áll, amelyek a feldolgozási pipeline egyes lépéseit fedik le:
+
+| Tábla | Szerepe |
+| :--- | :--- |
+| `laws` | A törvények statikus metaadatai (név, azonosító, témakör) |
+| `law_versions` | Egy törvény időbeli verziói — melyik PDF mettől meddig volt hatályos |
+| `law_sections` | Paragrafus szintű bontás, tisztított szöveg és MD5 hash |
+| `section_changes` | Verzióközi változáskövetés — mi változott, mi maradt ugyanaz |
+| `document_chunks` | Feldarabolt, vektorizált szövegegységek metaadatokkal és embedding vektorral |
+
+A részletes tábla- és mezőleírásokat a [`database_readme.md`](database_readme.md) tartalmazza.
+
+Az adatbázis kiegészítve `pgadmin` bővítménnyel, az adatbázis egyszerűbb, webes kezelése érdekében.
+
+## Adatfeldolgozási pipeline
+
+A szkripteket az alábbi sorrendben kell futtatni. Minden lépés a megelőző lépés eredményére épül.
+
+### 1. `main.py` — PDF-ek regisztrálása
+Beolvassa a `/app/data/afa` és `/app/data/szja` mappákban található PDF fájlokat, és felveszi őket az adatbázisba (`laws` és `law_versions` táblák). A fájlnévből kinyeri a hatálybalépés dátumát (pl. `2024-01-01_afa.pdf`). Minden újonnan felvett verzió `pending` státusszal kerül be.
+
+```bash
+docker-compose run --rm scraper python main.py
+```
+
+### 2. `parser.py` — Szöveg kinyerése és paragrafusokra bontás
+A `pending` státuszú PDF verziókat feldolgozza: PyMuPDF-fel kinyeri a szöveget, regex alapján paragrafusonként (`§`) szétbontja, és elmenti a `law_sections` táblába. Minden paragrafushoz MD5 hash-t generál a duplikáció-szűréshez. Sikeres feldolgozás után a verzió státusza `extracted` lesz.
+
+```bash
+docker-compose run --rm scraper python parser.py
+```
+
+### 3. `data_analyzer.py` — Szövegtisztítás
+A már kinyert szövegeken futtatja a tisztítási pipeline-t:
+- **Sorvégi elválasztások javítása:** pl. `"adó-\nalany"` → `"adóalany"`
+- **Whitespace normalizálás:** dupla szóközök, sortörések egységesítése
+- **§-jel formázás:** pl. `"1§"` → `"1. §"`
+- **Bekezdésszámozás:** pl. `"(1)Az adóalany"` → `"(1) Az adóalany"`
+- **Keresztbeutalások egységesítése:** pl. `"5. § (7) bekezdésének"` → `"5. § (7) bek."`
+
+Először mindig `dry_run=True` módban futtatandó, hogy ellenőrizhetők legyenek a változások mentés előtt.
+
+```bash
+docker-compose run --rm scraper python data_analyzer.py
+```
+
+### 4. `gap_analysis.py` — Verzióközi változáskövetés
+Összehasonlítja az egymást követő törvényverziókat hash alapján, és feltölti a `section_changes` táblát. Minden szakaszt besorol:
+- `unchanged` — a szöveg nem változott
+- `modified` — a tartalom módosult
+- `added` — az előző verzióban még nem szerepelt
+- `removed` — az aktuális verzióból hiányzik
+
+
+
+```bash
+docker-compose run --rm scraper python gap_analysis.py
+```
+
+### 5. `chunker.py` — Darabolás és vektorizálás előkészítése
+**Hierarchikus chunkolási stratégia** — a szöveg logikai struktúráját követi a jogi szövegek sajátosságaihoz igazodva:
+1. Bekezdés szinten vág (`(1)`, `(2)` számozás alapján)
+2. Bekezdésen belül alpont szinten vág (`a)`, `b)` jelölések alapján), a szülő bekezdés kontextusát minden alponthoz örökítve
+3. Ha egy egység még így is meghaladja az 1600 karaktert, mondathatáron vágja tovább átfedéssel
+
+Csak a jelenleg hatályos szakaszokat (`valid_from <= ma` és `valid_to >= ma`) tölti be, így a `rag.py` lekérdezésénél nem kerülnek be lejárt vagy jövőbeli verziók. Az eredmény a `document_chunks` táblába kerül metaadatokkal együtt.
+
+```bash
+docker-compose run --rm scraper python chunker.py
+```
+
+### 6. `embedder.py` — Vektorizálás
+A `document_chunks` táblában lévő szövegdarabokat az `intfloat/multilingual-e5-large` embedding modellel vektorizálja, és az eredményt visszamenti a táblába (`embedding` oszlop). Csak az `embedding IS NULL` státuszú chunkokat dolgozza fel, így újrafuttatás esetén csak az új chunkokat vektorizálja újra. GPU-n fut, batch mérete 64.
+
+```bash
+docker-compose run --rm embedder python embedder.py
+```
+
+---
+
+## RAG rendszer
+
+### `rag.py`
+A teljes RAG pipeline egy fájlban. Természetes nyelvű kérdést kap, visszakeresi a releváns törvényszakaszokat, majd a `qwen2.5:7b` modellel magyar nyelvű választ generál kizárólag a forrásszövegek alapján.
+
+**Automatikus törvény-felismerés:** ha a kérdésben szerepel az "áfa" vagy "szja" szó, automatikusan az adott törvényre szűr. Egyéb esetben mindkét törvényben keres.
+
+**Hallucináció ellen:** `temperature=0.1` és explicit prompt utasítás — ha a válasz nem található a forrásban, a modell ezt jelzi ahelyett hogy kitalálná.
+
+Teszt kérdéssel:
+```bash
+docker-compose run --rm embedder python rag.py "Hogyan kell meghatározni az adó alapját termékértékesítésnél?"
+```
+
+Vagy begépelt kérdéshez:
+```bash
+docker-compose run --rm embedder python rag.py
+```
+
+### `validator.py` — RAG Triad validáció
+Minden kérdés-válasz párt három metrika szerint értékel, hibrid architektúrával: 
+| Metrika | Módszer | Mit mér |
+| :--- | :--- | :--- |
+| **Context Relevance** | `llama3.2:3b` + Chain-of-Thought | Mennyire releváns a visszakeresett szöveg a kérdéshez? |
+| **Groundedness** | `mDeBERTa-v3-base-mnli-xnli` NLI modell | A generált válasz kizárólag a forrásból következik-e? |
+| **Answer Relevance** | `llama3.2:3b` + Chain-of-Thought | A válasz megválaszolja-e a feltett kérdést? |
+
+A Groundedness mérése lokális NLI modellel történik, ez gyorsabb és megbízhatóbb mint az LLM-alapú megközelítés, mivel az entailment/neutral/contradiction osztályozás matematikailag jól definiált feladat. A Context Relevance és Answer Relevance méréséhez Chain-of-Thought promptokat használ, amelyek először indoklást generálnak, majd abból adnak pontszámot.
+
+A validáció automatikusan fut minden kérdésnél (`SHOW_VALIDATION = True`), de kikapcsolható.
+
+### `search_test.py` — Keresési módok tesztelése
+Négy keresési stratégia közül választható a fájl tetején:
+
+```python
+SEARCH_MODE = "dense"    # tisztán vektoros cosine similarity
+SEARCH_MODE = "hybrid"   # vektoros + kulcsszavas (70/30 arány)
+SEARCH_MODE = "rerank"   # vektoros jelöltek + cross-encoder újrarangsorolás
+SEARCH_MODE = "mmr"      # diverzitás-alapú, kiszűri a duplikált verziókat
+```
+
+```bash
+docker-compose run --rm embedder python search_test.py
+```
+---
+
+## Használati Útmutató
+
+### Rendszer indítása és leállítása
+| Feladat | Parancs |
+| :--- | :--- |
+| Konténerek indítása (háttérben) | `docker-compose up -d` |
+| Konténerek leállítása | `docker-compose down` |
+| Új függőség / Séma módosítás után | `docker-compose up --build -d` |
+
+### Hasznos lekérdezések (adatbázis ellenőrzés)
+| Mit ellenőrzünk | Lekérdezés |
+| :--- | :--- |
+| Törvények listája | `SELECT * FROM laws;` |
+| Verziók és státuszok | `SELECT valid_from, processing_status FROM law_versions ORDER BY valid_from;` |
+| Feldolgozott szakaszok száma | `SELECT count(*) FROM law_sections;` |
+| Változáskövetés eredménye | `SELECT change_status, count(*) FROM section_changes GROUP BY change_status;` |
+| Generált chunkok száma | `SELECT count(*) FROM document_chunks;` |
+| Vektorizált chunkok száma | `SELECT count(*) FROM document_chunks WHERE embedding IS NOT NULL;` |
+
+```bash
+docker-compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
+```
+
+---
+
+## Elkészült mérföldkövek
+
+### Alapozás
+* **Docker környezet:** Multi-container architektúra kialakítása kód-szinkronizációval (volumes).
+* **Adatgyűjtés:** 120 törvényverzió automatizált adatbázisba vétele.
+* **Alapszintű szegmentálás:** Sikeres bontás paragrafus (`§`) szinten.
+
+### Adatminőség és redundancia-analízis
+* **Szemantikai hash-generáló:** MD5 alapú hashing bevezetése az átfedések azonosítására.
+* **Szövegtisztítás:** Algoritmus a szekciók végén ragadt fejezetcímek automatikus eltávolítására.
+* **Teljesítmény-optimalizálás:** A regex darabolás fájlszintűre gyorsítva.
+* **Adatbázis séma:** `content_hash`, `created_at` mezők implementálása és indexelése.
+
+### Gap analysis és vektorizálás-előkészítés
+* **Gap analysis** (`gap_analysis.py`): verzióközi változáskövetés hash alapján, `section_changes` tábla feltöltése.
+* **Hierarchikus chunking** (`chunker.py`): bekezdés → alpont → mondat szintű darabolás, hatályossági szűréssel — csak a jelenleg érvényes szakaszok kerülnek az indexbe.
+* **pgvector integráció:** PostgreSQL vektoros keresési bővítmény, IVFFlat index cosine similarity alapú kereséshez.
+* **Embedding modell:** `intfloat/multilingual-e5-large` — 1024 dimenziós vektorok, GPU-n futtatva.
+* **Inkrementális vektorizálás** (`embedder.py`): csak az `embedding IS NULL` státuszú chunkokat dolgozza fel újra.
+
+### RAG prototípus
+* **Szemantikus keresés** (`search_test.py`): négy keresési mód — dense, hybrid, rerank, MMR.
+* **RAG rendszer** (`rag.py`): automatikus törvény-felismerés, hallucinációvédelem, `qwen2.5:7b` lokális LLM Ollama-val.
+* **RAG Triad validáció** (`validator.py`): hibrid architektúra - Groundedness mérése lokális NLI modellel (mDeBERTa), Context Relevance és Answer Relevance Chain-of-Thought promptokkal LLM-mel.
+
+
+---
+
+## Redundancia vizsgálat eredménye (adattisztítás előtt)
+
+```sql
+SELECT 
+    count(*) as osszes_sor, 
+    count(DISTINCT content_hash) as egyedi_paragrafusok,
+    count(*) - count(DISTINCT content_hash) as megsporolt_vektorizalas
+FROM law_sections;
+```
+
+| Összes sor | Egyedi paragrafusok | Megspórolt vektorizálás |
+| :---: | :---: | :---: |
+| 19870 | 6883 | 12987 |
+
+A 10 legtöbbet módosított paragrafus:
+
+| Törvény | Paragrafus | Változások száma |
+| :---: | :---: | :---: |
+| ÁFA törvény | 15. § | 48 |
+| SZJA törvény | 208. § | 44 |
+| ÁFA törvény | 220. § | 43 |
+| SZJA törvény | 105. § | 41 |
+| ÁFA törvény | 200. § | 41 |
+| ÁFA törvény | 210. § | 41 |
+| ÁFA törvény | 212. § | 41 |
+| ÁFA törvény | 217. § | 41 |
+| ÁFA törvény | 218. § | 41 |
+| SZJA törvény | 26. § | 40 |
+
+---
+### Jövőbeli tervek:
+- Keresési rangsorolás finomhangolása dátum alapján
+- Mellékletek feldolgozása
+- Ellentmondások automatikus detektálása
