@@ -96,8 +96,11 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
         
     embedding_str = "[" + ",".join(str(x) for x in embedding) + "]"
     law_filter_clause = "AND l.topic = %s" if law_filter else ""
-    
-    params = [target_date]
+
+    # Paraméterek a query-beli %s helyőrzők sorrendjében:
+    #   1) embedding (vector_scores CTE), 2) target_date, 3) opcionális law_filter,
+    #   4) query (text_scores CTE), 5) limit
+    params = [embedding_str, target_date]
     if law_filter:
         params.append(law_filter)
     params += [query, limit]
@@ -110,7 +113,7 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
         ),
         vector_scores AS (
             SELECT dc.id,
-                   1 - (dc.embedding <=> '{embedding_str}'::vector) AS vec_score
+                   1 - (dc.embedding <=> %s::vector) AS vec_score
             FROM document_chunks dc
             JOIN law_sections ls ON dc.section_id = ls.id
             JOIN law_versions lv ON ls.version_id = lv.id
@@ -198,14 +201,14 @@ def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LI
     else:
         return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date)
 
-def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank"):
+def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
     import time, datetime
     start_time = time.time()
     
     if target_date is None:
         target_date = datetime.date.today()
         
-    law_filter = detect_law_filter(query)
+    law_filter = law_filter_override if law_filter_override is not None else detect_law_filter(query)
     model = get_embedding_model()
     query_embedding = model.encode(f"query: {query}", normalize_embeddings=True).tolist()
     
@@ -214,15 +217,15 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
     
     search_start = time.time()
     
-    # FIGYELEM: Itt a javított hívás, ami már a target_date-et és a search_mode-ot is átadja!
-    results = retrieve(cursor, query_embedding, query, law_filter, target_date=target_date, search_mode=search_mode)
+    # Itt a rugalmas retrieve hívás a target_date-tel, search_mode-dal és limit-tel
+    results = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
     
     search_time = (time.time() - search_start) * 1000
     
     if not results:
         cursor.close()
         conn.close()
-        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban.", "sources": [], "stats": None, "triad": None}
+        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.", "sources": [], "stats": None, "triad": None}
         
     context = build_context(results)
     
@@ -230,6 +233,8 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
     seen_sources = set()
     for row in results:
         short_name, valid_from, valid_to, section_number = row[0], row[1], row[2], row[3]
+        chunk_text = row[4]
+        similarity = float(row[5]) if len(row) > 5 and row[5] is not None else None
         identifier = (short_name, section_number, valid_from)
         if identifier not in seen_sources:
             seen_sources.add(identifier)
@@ -239,7 +244,9 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
                 "paragraph": section_number,
                 "valid_from": valid_from.strftime("%Y.%m.%d"),
                 "valid_to": valid_to_str,
-                "year": valid_from.year
+                "year": valid_from.year,
+                "chunk_text": chunk_text,
+                "similarity": round(similarity, 3) if similarity is not None else None
             })
             
     gen_start = time.time()

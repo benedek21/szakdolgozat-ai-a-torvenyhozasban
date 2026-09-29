@@ -8,6 +8,25 @@ from dotenv import load_dotenv
 load_dotenv()
 DB_URL = os.getenv("DATABASE_URL")
 
+def normalize_section_number(sec_num: str) -> str:
+    # A paragrafusszámot kanonikus "N. §" alakra hozza, hogy ugyanaz a
+    # paragrafus verziók között MINDIG azonos section_number-t kapjon.
+    # A regex változó whitespace-t engedhet ("14.§", "14.  §", "14 . §"),
+    # ez pedig eltérő section_number-t és így eltérő content_hash-t okozna,
+    # amitől a gap_analysis.py tévesen 'modified'-nak minősítene egy
+    # valójában változatlan szakaszt. Kezeli a "/A", "/B" toldatokat is
+    # (pl. "85/A. §").
+    if not sec_num:
+        return ""
+    m = re.match(r'\s*(\d+)(?:\s*/\s*([A-Za-z]))?\s*\.?\s*§', sec_num)
+    if not m:
+        # ismeretlen forma: legalább a whitespace-t normalizáljuk
+        return re.sub(r'\s+', ' ', sec_num).strip()
+    number = m.group(1)
+    suffix = f"/{m.group(2).upper()}" if m.group(2) else ""
+    return f"{number}{suffix}. §"
+
+
 def generate_hash(law_id, section_num, text):
     # hash-t generál a szövegből (md5 hash). Összefűzve a törvény azonosítót, a paragrafusszámot és a szöveget, így a hash egyedi lesz
     # kisbetűssé alakítás és a szöközök eltávolítása, hogy a minimális különbségek ne számítsanak
@@ -69,7 +88,9 @@ def process_pending_pdfs():
 
                 # regex: csak a sor elején kezdődő mintát fogadja el
                 # kiszűri a mondat közbeni hivatkozásokat más paragrafusokra - korábban probklémát okozott
-                section_pattern = r'(?m)^(\d+\.\s*§)'
+                # a (?:/[A-Z])? elfogja a toldatos paragrafusokat is (pl. "85/A. §"),
+                # amelyek egyébként beleragadnának az előző szakasz szövegébe
+                section_pattern = r'(?m)^(\d+(?:/[A-Z])?\.\s*§)'
 
                 # a re.split megőrzi a zárójelben lévő csoportot
                 sections = re.split(section_pattern, full_text)
@@ -77,7 +98,7 @@ def process_pending_pdfs():
                 # az első elem a törvény címe és bevezetője, ezt átugorja 
                 processed_count = 0
                 for i in range (1, len(sections), 2):
-                    sec_num = sections[i].strip() # a paragrafusszám
+                    sec_num = normalize_section_number(sections[i])  # kanonikus "N. §" alak
                     raw_content = sections[i+1].strip() if (i+1) < len(sections) else "" # a paragrafus szövege
 
                     # ha a szöveg "bekezdése", "pontja" szavakkal kezdődik,

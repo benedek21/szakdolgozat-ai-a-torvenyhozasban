@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     metadata_text TEXT NOT NULL,                -- pl. "Törvény: ÁFA törvény | Szakasz: 14. § | Hatályos: 2024.01.01 - 2024.12.31"
     chunk_text TEXT NOT NULL,                   -- a tényleges szöveg, amit az embedding modell kap
     token_count INTEGER,                        -- karakter alapú becslés egyelőre, később cserélhető tiktoken-re
-    embedding vector(1024),                     -- BGE-M3 által generált 1024 dimenziós vektor
+    embedding vector(1024),                     -- intfloat/multilingual-e5-large által generált 1024 dimenziós vektor
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(section_id, chunk_index)
 );

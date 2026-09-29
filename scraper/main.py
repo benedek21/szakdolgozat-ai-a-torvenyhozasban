@@ -71,4 +71,3 @@ if __name__ == "__main__":
     print("Fájlok feldolgozása és adatbázis feltöltése...")
     init_inventory()
     print("Feldolgozás befejezve.")
-        

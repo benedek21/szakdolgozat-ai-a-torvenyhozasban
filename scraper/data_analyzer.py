@@ -129,6 +129,15 @@ def clean_text_pipeline(text: str) -> str:
     
     return text
 
+def generate_section_hash(law_id, section_number: str, text: str) -> str:
+    # FONTOS: ennek pontosan egyeznie kell a parser.py generate_hash sémájával,
+    # különben a gap_analysis.py a régi és új hash-eket keverné és a
+    # változáskövetés (modified/unchanged) besorolása elromlana.
+    # Séma: "law_id|section_number|text.lower().strip()"
+    clean_text = f"{law_id}|{section_number}|{text.lower().strip()}"
+    return hashlib.md5(clean_text.encode('utf-8')).hexdigest()
+
+
 def run_cleaning(dry_run: bool = True):
     # lefuttatja a tisztítást az adatbázison
     # args: 
@@ -140,27 +149,27 @@ def run_cleaning(dry_run: bool = True):
         cursor = conn.cursor()
 
         print("Tisztítandó adatok lekérdezése")
-        # egyedi hash-enként egy rekordot kér le
-
+        # Minden szakaszt külön dolgozunk fel, a saját law_id + section_number
+        # azonosítójával, hogy az új hash a parser sémájával egyezzen.
         cursor.execute("""
-            SELECT DISTINCT ON (content_hash) 
-                id, content, content_hash 
-            FROM law_sections
-            ORDER BY content_hash, id;
+            SELECT ls.id, lv.law_id, ls.section_number, ls.content
+            FROM law_sections ls
+            JOIN law_versions lv ON ls.version_id = lv.id
+            ORDER BY ls.id;
         """)
         rows = cursor.fetchall()
-        print(f"{len(rows)} egyedi szakasz tartalom található")
+        print(f"{len(rows)} szakasz található")
 
         changed_count = 0
         sample_changes = []
 
-        for row_id, content, c_hash in rows:
+        for row_id, law_id, section_number, content in rows:
             cleaned = clean_text_pipeline(content)
 
             if cleaned != content:
                 changed_count += 1
 
-                # az első 5 változást tárolja a megjelenítéshez
+                # az első 100 változást tárolja a megjelenítéshez
                 if len(sample_changes) < 100:
                     sample_changes.append({
                         'original': content[:200],
@@ -168,11 +177,13 @@ def run_cleaning(dry_run: bool = True):
                     })
 
                 if not dry_run:
-                    # új hash számítása a tisztitott tartalomra
-                    new_hash = hashlib.md5(cleaned.encode('utf-8')).hexdigest()
+                    # új hash a parser sémájával (law_id|section_number|text),
+                    # és soronkénti frissítés id alapján – így nem érint
+                    # véletlenül azonos szövegű más szakaszokat
+                    new_hash = generate_section_hash(law_id, section_number, cleaned)
                     cursor.execute(
-                        "UPDATE law_sections SET content = %s, content_hash = %s WHERE content_hash = %s",
-                        (cleaned, new_hash, c_hash)
+                        "UPDATE law_sections SET content = %s, content_hash = %s WHERE id = %s",
+                        (cleaned, new_hash, row_id)
                     )
         
         # eredmények megjelenítése

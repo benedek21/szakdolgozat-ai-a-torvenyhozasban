@@ -36,7 +36,13 @@ Ez a tábla a dokumentumok statikus metaadatait tárolja, amelyek nem változnak
 
 **`content`**: A paragrafus tisztított szövege. A `data_analyzer.py` tisztítási pipeline-ja fut rajta (sorvégi elválasztások, whitespace, §-jelek, bekezdésszámozás és keresztbeutalások normalizálása) mielőtt ide kerül.
 
-**`content_hash`**: Az MD5 hash a tisztított tartalomból. Két célja van: duplikáció-szűrés beszúrásnál, illetve a verzióközi változáskövetés alapja (lásd `section_changes` tábla).
+**`content_hash`**: MD5 hash a `law_id|section_number|content` hármasból (a `content` kisbetűsítve és trimmelve). Két célja van: duplikáció-szűrés beszúrásnál, illetve a verzióközi változáskövetés alapja (lásd `section_changes` tábla).
+
+*Hogyan detektálja a változást:* a `gap_analysis.py` két egymást követő verzió **azonos `section_number`-ű** szakaszait párosítja, és a `content_hash`-eket veti össze. Ha a paragrafus szövege változik, más lesz a hash → `modified`; ha egyezik → `unchanged`. Mivel a hash a szövegből (is) képződik, minden érdemi tartalmi változás új hash-t eredményez.
+
+*Séma-konzisztencia (fontos):* a hash-t két helyen számoljuk — a `parser.py` (`generate_hash`) az első kinyeréskor, a `data_analyzer.py` (`generate_section_hash`) a tisztítás után. A két függvénynek **azonos sémát kell használnia** (`law_id|section_number|text.lower().strip()`), különben a `gap_analysis` kétféle hash-t hasonlítana össze és a besorolás elromlana. A `data_analyzer` id alapján (`WHERE id = %s`), soronként frissít, így egy tisztítás nem érint véletlenül azonos szövegű más szakaszt.
+
+*Ismert korlát:* mivel a `section_number` része a hash-nek, a paragrafusszám formázási eltérése (`"14. §"` vs `"14 .§"`) önmagában eltérő hash-t okozhat, és ilyenkor a `gap_analysis` egy valójában változatlan szakaszt tévesen `modified`-nak minősíthet. Ezért a `section_number` beszúrás előtti normalizálása javítja a változáskövetés pontosságát. Ebből következően a redundancia-statisztika (`count(DISTINCT content_hash)`) nem tiszta szöveg-duplikációt mér, hanem a `(law_id, section_number, content)` hármas egyediségét.
 
 **`page_number`**: A forrás PDF-ben lévő oldalszám. Visszakereshetőséget biztosít: az eredmény mellé meg lehet jeleníteni, hogy az eredeti dokumentum melyik oldalán található az adott szöveg.
 
@@ -64,7 +70,7 @@ Ez a tábla a `law_sections` tábla változáskövetési rétegeként funkcioná
 
 ## 5. `document_chunks` tábla — vektorizálás alapja
 
-Ez a tábla a `law_sections` tartalmának feldarabolt, embedding modell által közvetlenül feldolgozható változatát tárolja. Csak a `section_changes` alapján `modified` vagy `added` státuszú szakaszok kerülnek ide — a változatlan szövegek nem.
+Ez a tábla a `law_sections` tartalmának feldarabolt, embedding modell által közvetlenül feldolgozható változatát tárolja. A `chunker.py` a **jelenleg hatályos** szakaszokat darabolja fel ide (`valid_from <= CURRENT_DATE` és `valid_to >= CURRENT_DATE`), függetlenül a `change_status`-tól — így a szemantikus keresés minden aktuálisan érvényes jogszabályi szöveget megtalál. A lejárt és a jövőbeli verziók nem kerülnek az indexbe.
 
 **`section_id`**: Idegen kulcs a `law_sections` táblára. Visszakövethetővé teszi, melyik eredeti paragrafusból származik a chunk.
 
@@ -86,4 +92,4 @@ Ez a tábla a `law_sections` tartalmának feldarabolt, embedding modell által k
 
 **Traceability**: Minden adatbázis-sor visszavezethető egy fizikai PDF fájlra. A lánc: `document_chunks` → `law_sections` → `law_versions` → `source_pdf_path`.
 
-**Vektorizálás**: A `section_changes` tábla `change_status` oszlopa lehetővé teszi, hogy az embedding modell csak a `modified` és `added` státuszú sorokat dolgozza fel újra, ne a teljes adathalmazt.
+**Vektorizálás**: A `chunker.py` a hatályossági szűrés (`valid_from`/`valid_to`) alapján csak a jelenleg érvényes szakaszokat tölti be a `document_chunks` táblába, az `embedder.py` pedig inkrementálisan csak az `embedding IS NULL` státuszú chunkokat dolgozza fel — így újrafuttatáskor nem vektorizálja újra a teljes adathalmazt. A `section_changes` tábla emellett a verzióközi változástörténetet dokumentálja.

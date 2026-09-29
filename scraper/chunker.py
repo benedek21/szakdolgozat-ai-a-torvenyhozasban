@@ -115,8 +115,6 @@ def process_chunks(dry_run: bool = True):
             chunks = split_into_chunks(content)
 
             for i, chunk in enumerate(chunks):
-                full_text = f"[{metadata}] {chunk}"
-
                 if len(sample_chunks) < 5:
                     sample_chunks.append({
                         'section': sec_num,
@@ -137,7 +135,7 @@ def process_chunks(dry_run: bool = True):
                                 chunk_text = EXCLUDED.chunk_text,
                                 token_count = EXCLUDED.token_count,
                                 embedding = NULL;
-                    """, (s_id, i, metadata, chunk, len(full_text)))
+                    """, (s_id, i, metadata, chunk, len(chunk)))
 
                 chunk_counter += 1
 
