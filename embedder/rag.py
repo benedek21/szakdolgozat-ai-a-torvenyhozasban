@@ -3,6 +3,7 @@ import sys
 import requests
 import psycopg2
 import numpy as np
+import torch
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from dotenv import load_dotenv
 
@@ -21,17 +22,41 @@ RETRIEVAL_LIMIT = 3
 SEARCH_MODE     = "rerank"  # "dense" / "hybrid" / "rerank" / "mmr"
 SHOW_VALIDATION = True      # False esetén csak a válasz jelenik meg
 
-# lazy loading: az embedding modell csak az első híváskor töltődik be
-# így nem töltődik be újra minden kérdésnél
+# lazy loading: a modellek csak az első híváskor töltődnek be
+# így nem töltődnek be újra minden kérdésnél
 _embedding_model = None
+_reranker_model = None
+
+def get_device():
+    # A retrieval-modelleket (embedding + reranker) TUDATOSAN CPU-n futtatjuk.
+    # A GPU csak 6 GB (RTX 2060): ha az e5-large (~2 GB) + reranker is a VRAM-ba
+    # kerül, akkor az Ollama LLM már NEM fér el teljesen -> a generálás (a
+    # válaszidő ~98%-a) CPU-ra szorul és drasztikusan lelassul (mérve: 4/37
+    # réteg GPU-n, 79% CPU, ~60-80 s). Ha a retrieval CPU-n van, az LLM 100%
+    # GPU-ra fér és a generálás ~11-36 s. Az embedding CPU-n gyors (~0.1-0.7 s),
+    # ezért a teljes VRAM-ot az Ollama LLM-nek hagyjuk.
+    # Nagyobb (>=12 GB) GPU-n itt "cuda"-ra állítható vissza.
+    return "cpu"
 
 def get_embedding_model():
     global _embedding_model
     if _embedding_model is None:
-        print(f"Embedding modell betöltése: {EMBEDDING_MODEL}")
-        _embedding_model = SentenceTransformer(EMBEDDING_MODEL)
+        device = get_device()
+        print(f"Embedding modell betöltése: {EMBEDDING_MODEL} (device={device})")
+        _embedding_model = SentenceTransformer(EMBEDDING_MODEL, device=device)
         print("Embedding modell betöltve.")
     return _embedding_model
+
+def get_reranker():
+    # A rerankert egyszer töltjük be és cache-eljük — korábban minden kérdésnél
+    # újra példányosult (RAM- és időpazarlás). Device: lásd get_device().
+    global _reranker_model
+    if _reranker_model is None:
+        device = get_device()
+        print(f"Reranker modell betöltése: {RERANK_MODEL} (device={device})")
+        _reranker_model = CrossEncoder(RERANK_MODEL, device=device)
+        print("Reranker modell betöltve.")
+    return _reranker_model
 
 def detect_law_filter(query: str):
     # megpróbálja azonosítani melyik törvényre vonatkozik a kérdés
@@ -153,7 +178,7 @@ def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 3, target_date=target_date)
     if not candidates:
         return []
-    reranker = CrossEncoder(RERANK_MODEL)
+    reranker = get_reranker()
     pairs = [(query, row[4]) for row in candidates]
     scores = reranker.predict(pairs)
     ranked = sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)
