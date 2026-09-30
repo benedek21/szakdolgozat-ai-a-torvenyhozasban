@@ -28,12 +28,35 @@ st.markdown("""
     /* ── Font ────────────────────────────────────────────────── */
     @import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap');
 
-    html, body, [class*="st-"], .stMarkdown, .stTextInput input,
+    html, body, .stMarkdown, .stTextInput input,
     .stSelectbox, .stTextArea textarea, .stChatMessage, h1, h2, h3, h4, h5, h6 {
         font-family: 'Montserrat', sans-serif !important;
     }
     code, pre, .stCode, [data-testid="stCodeBlock"] {
         font-family: 'JetBrains Mono', monospace !important;
+    }
+
+    /* ── LAYOUT FIX: a fő tartalmi oszlop és a chat-üzenet belső
+       blokkjai teljes szélességet kapjanak. A Streamlit 1.32 néhány
+       belső flex-gyereke min-width:auto miatt ~1 karakter szélesre
+       zsugorodhat (függőleges tördelés). Ezt block-elrendezéssel és
+       teljes szélességgel oldjuk fel, testid-független módon. */
+    [data-testid="stAppViewContainer"] [data-testid="stMain"] .block-container,
+    [data-testid="block-container"] {
+        max-width: 46rem !important;
+        width: 100% !important;
+    }
+    [data-testid="stChatMessage"],
+    [data-testid="stChatMessageContent"],
+    [data-testid="stChatMessageContent"] > div,
+    [data-testid="stChatMessageContent"] [data-testid="stVerticalBlock"],
+    [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {
+        width: 100% !important;
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+    }
+    [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {
+        display: block !important;
     }
 
     /* ── Global resets ───────────────────────────────────────── */
@@ -106,17 +129,20 @@ st.markdown("""
     }
 
     /* ── Chat message bubbles ────────────────────────────────── */
+    /* FONTOS: itt NEM írjuk felül a Streamlit natív flex-elrendezését
+       (width / flex / max-width / margin / display) — a korábbi
+       felülírások ütköztek a beépített emotion-stílusokkal, és a
+       tartalmi oszlopot ~1 karakter szélesre préselték (függőleges
+       tördelés). Csak színezést és biztonságos szövegtördelést állítunk. */
     [data-testid="stChatMessage"] {
         background-color: transparent !important;
         border: none !important;
-        padding: 1rem 0 !important;
-        max-width: 52rem;
-        margin: 0 auto;
     }
-    /* User messages: subtle dark surface */
-    [data-testid="stChatMessage"][data-testid*="user"],
-    .stChatMessage:has(.stAvatar:first-child) {
-        background-color: transparent !important;
+    [data-testid="stChatMessage"] p,
+    [data-testid="stChatMessage"] li {
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
+        white-space: normal !important;
     }
     /* Assistant messages */
     .stChatMessage p, .stChatMessage li {
@@ -455,11 +481,51 @@ if not st.session_state.messages:
     for i, prompt_text in enumerate(QUICK_PROMPTS):
         target_col = col1 if i % 2 == 0 else col2
         with target_col:
-            st.markdown('<div class="quick-prompt-btn">', unsafe_allow_html=True)
-            if st.button(prompt_text, key=f"qp_{i}"):
+            if st.button(prompt_text, key=f"qp_{i}", use_container_width=True):
                 st.session_state.messages.append({"role": "user", "content": prompt_text})
                 st.rerun()
-            st.markdown('</div>', unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Helper: generate an assistant response for a user query and render it live
+# ---------------------------------------------------------------------------
+def generate_response(prompt: str) -> dict:
+    with st.spinner(""):
+        law_filter_val = _resolve_law_filter(law_filter_option)
+        result = ask_structured(
+            query=prompt,
+            target_date=search_date if historical_search else None,
+            run_validation=show_triad,
+            search_mode=selected_search_mode,
+            limit=retrieval_limit,
+            law_filter_override=law_filter_val if law_filter_val != "" else None,
+        )
+
+    answer = result["answer"]
+    sources = result["sources"]
+    triad = result["triad"]
+    stats = result["stats"]
+
+    st.markdown(answer)
+
+    if sources:
+        with st.expander("Hivatkozott jogszabályok", expanded=False):
+            for src in sources:
+                render_source_card(src, show_text=show_sources_text)
+
+    if show_triad and triad:
+        render_triad(triad)
+
+    if show_stats and stats:
+        render_stats(stats)
+
+    return {
+        "role": "assistant",
+        "content": answer,
+        "sources": sources,
+        "triad": triad,
+        "stats": stats,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Render chat history
@@ -484,47 +550,25 @@ for msg in st.session_state.messages:
                 render_stats(msg["stats"])
 
 # ---------------------------------------------------------------------------
-# Chat input
+# Pending answer: ha az utolsó üzenet user-től jött és még nincs rá válasz
+# (mintakérdés-gomb VAGY chat-input), akkor most generálunk rá választ.
+# EZ AZ EGYETLEN generálási út — így nincs versenyhelyzet a chat_input és a
+# pending ág között (korábbi tünet: első kérdésre nincs találat, másodikra
+# már igen). A chat_input csak hozzáadja a user-üzenetet és rerunol.
+# ---------------------------------------------------------------------------
+if (
+    st.session_state.messages
+    and st.session_state.messages[-1]["role"] == "user"
+):
+    last_prompt = st.session_state.messages[-1]["content"]
+    with st.chat_message("assistant"):
+        assistant_msg = generate_response(last_prompt)
+    st.session_state.messages.append(assistant_msg)
+
+# ---------------------------------------------------------------------------
+# Chat input — csak rögzíti a kérdést és rerunol; a választ a fenti
+# pending-ág generálja a következő futásban (egységes út).
 # ---------------------------------------------------------------------------
 if prompt := st.chat_input("Kérdezzen a jogszabályokról..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
-        st.markdown(prompt)
-
-    with st.chat_message("assistant"):
-        with st.spinner(""):
-            law_filter_val = _resolve_law_filter(law_filter_option)
-            result = ask_structured(
-                query=prompt,
-                target_date=search_date if historical_search else None,
-                run_validation=show_triad,
-                search_mode=selected_search_mode,
-                limit=retrieval_limit,
-                law_filter_override=law_filter_val if law_filter_val != "" else None,
-            )
-
-            answer = result["answer"]
-            sources = result["sources"]
-            triad = result["triad"]
-            stats = result["stats"]
-
-            st.markdown(answer)
-
-            if sources:
-                with st.expander("Hivatkozott jogszabályok", expanded=False):
-                    for src in sources:
-                        render_source_card(src, show_text=show_sources_text)
-
-            if show_triad and triad:
-                render_triad(triad)
-
-            if show_stats and stats:
-                render_stats(stats)
-
-    st.session_state.messages.append({
-        "role": "assistant",
-        "content": answer,
-        "sources": sources,
-        "triad": triad,
-        "stats": stats,
-    })
+    st.rerun()

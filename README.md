@@ -32,22 +32,32 @@ A rendszer futtatásához az alábbiak szükségesek:
 | :--- | :--- | :--- |
 | Docker Desktop | legújabb | Konténerek futtatásához |
 | NVIDIA Container Toolkit | legújabb | GPU hozzáférés Dockerből |
-| Ollama | legújabb | Lokális LLM futtatásához |
  
-### Ollama telepítése (kötelező a RAG rendszerhez)
+### Ollama (Docker-konténerként fut, külön telepítés nem kell)
  
-1. Töltsd le és telepítsd: [ollama.com/download](https://ollama.com/download)
-2. Töltsd le a szükséges modelleket:
+Az Ollama a `docker-compose.yml`-ben önálló szolgáltatásként (`ollama`) fut, GPU-val,
+a modelleket egy perzisztens Docker volume (`ollama_models`) tárolja. A többi konténer
+a Docker belső hálóján, az `ollama:11434` címen éri el — **nincs Dockeren kívüli
+(host) hálózati kommunikáció**.
+ 
+1. Indítsd el a stacket (ez elindítja az `ollama` konténert is):
 ```bash
-ollama pull qwen2.5:7b    # RAG generáláshoz
-ollama pull llama3.2:3b   # RAG Triad validációhoz
+docker-compose up -d
 ```
-3. Ellenőrizd hogy fut-e:
+2. Húzd be a szükséges modelleket **a konténerbe** (egyszeri lépés, a volume megőrzi):
 ```bash
-ollama list
+docker exec onlab_ollama ollama pull qwen2.5:7b    # RAG generáláshoz
+docker exec onlab_ollama ollama pull llama3.2:3b   # RAG Triad validációhoz
+```
+3. Ellenőrizd, hogy megvannak-e:
+```bash
+docker exec onlab_ollama ollama list
 ```
  
-Az Ollama a háttérben fut (`localhost:11434`), a Docker konténerek a `host.docker.internal:11434` címen érik el.
+A szolgáltatások az `OLLAMA_HOST=http://ollama:11434` környezeti változón keresztül
+érik el az Ollamát (a compose állítja be). A `11434`-es port a hostra is ki van
+téve, de ez csak kényelmi/diagnosztikai célt szolgál — a konténerek egymással a
+Docker belső hálóján kommunikálnak.
  
 ---
 

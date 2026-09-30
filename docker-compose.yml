@@ -1,4 +1,20 @@
 services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: onlab_ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama   # letöltött LLM-ek perzisztens tárolása
+    ports:
+      - "11434:11434"                 # csak kényelmi/diagnosztikai kitettség; a szolgáltatások a docker hálón érik el
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
   db:
     image: pgvector/pgvector:pg15
     container_name: onlab_db
@@ -34,9 +50,10 @@ services:
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       - HF_TOKEN=${HF_TOKEN}
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://ollama:11434
     depends_on:
       - db
+      - ollama
     deploy:
       resources:
         reservations:
@@ -86,9 +103,10 @@ services:
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       - HF_TOKEN=${HF_TOKEN}
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://ollama:11434
     depends_on:
       - db
+      - ollama
     deploy:
       resources:
         reservations:
@@ -96,3 +114,6 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+
+volumes:
+  ollama_models:

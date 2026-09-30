@@ -5,3 +5,5 @@ sentence-transformers
 transformers
 torch
 python-dotenv
+numpy
+pgvector
