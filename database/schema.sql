@@ -74,3 +74,49 @@ CREATE INDEX IF NOT EXISTS idx_document_chunks_section ON document_chunks(sectio
 CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding 
     ON document_chunks USING ivfflat (embedding vector_cosine_ops)
     WITH (lists = 100);
+
+
+-------------------
+-- GraphRAG rész --
+-------------------
+
+-- gráf él: "src szakasz hivatkozik a dst szakaszra"
+-- csomópont kanonikus azonosítója: "law_id + section_number"
+-- szöveg a law_sections-ből
+CREATE TABLE IF NOT EXISTS section_references (
+    id  SERIAL PRIMARY KEY,
+    law_id INTEGER NOT NULL REFERENCES laws(id),
+    src_section_number VARCHAR(50) NOT NULL,  -- hivatkozó szakasz
+    dst_law_topic VARCHAR(30),                -- a cél törvénye; NULL = ugyanaz a törvény
+    dst_section_number VARCHAR(50) NOT NULL,  -- hivatkozott szakasz
+    ref_type VARCHAR(20) NOT NULL,            -- 'internal' / 'cross_law' / 'external'
+    raw_match TEXT,                           -- nyers hivatkozási szövegrész
+    valid_from DATE NOT NULL,                 -- az él hatályossága = a forrás verzió hatálya
+    valid_to DATE,                            -- NULL = visszavonásig
+    src_version_id INTEGER REFERENCES law_versions(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_section_refs_src
+    ON section_references(law_id, src_section_number);
+CREATE INDEX IF NOT EXISTS idx_section_refs_dst
+    ON section_references(law_id, dst_section_number);
+CREATE INDEX IF NOT EXISTS idx_section_refs_validity
+    ON section_references(valid_from, valid_to);
+
+-- metrikák
+CREATE TABLE IF NOT EXISTS graph_metrics (
+    id SERIAL PRIMARY KEY,
+    law_id INTEGER NOT NULL REFERENCES laws(id),
+    section_number VARCHAR(50) NOT NULL,
+    snapshot_date DATE NOT NULL,                -- a metrika snapshot dátuma
+    in_degree INTEGER DEFAULT 0,                
+    out_degree INTEGER DEFAULT 0,
+    pagerank DOUBLE PRECISION,
+    betweenness DOUBLE PRECISION,
+    component_id INTEGER,                       -- összefüggő csoport / komponens
+    UNIQUE(law_id, section_number, snapshot_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_graph_metrics_lookup
+    ON graph_metrics(law_id, snapshot_date);
