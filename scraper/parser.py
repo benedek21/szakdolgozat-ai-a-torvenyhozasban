@@ -8,6 +8,19 @@ from dotenv import load_dotenv
 load_dotenv()
 DB_URL = os.getenv("DATABASE_URL")
 
+# a törvények lábjegyzeteit legkönnyebben ez alapján a mondat alapján lehet felismerni
+FOOTNOTE_APPARATUS_ANCHOR = re.compile(
+    r'\d*A törvényt az Országgyűlés a[z]?\s.{0,60}?ülésnapján\s.{0,20}?fogadta el',
+    re.DOTALL
+)
+
+def strip_footnote_apparatus(full_text: str) -> str:
+    # levágja a törvény végén a lábjegyzetet
+    m = FOOTNOTE_APPARATUS_ANCHOR.search(full_text)
+    if not m:
+        return full_text
+    return full_text[:m.start()].rstrip()
+
 def normalize_section_number(sec_num: str) -> str:
     # A paragrafusszámot kanonikus "N. §" alakra hozza, hogy ugyanaz a
     # paragrafus verziók között MINDIG azonos section_number-t kapjon.
@@ -85,6 +98,9 @@ def process_pending_pdfs():
                 # végiglapozza az összes oldalt és kinyeri belőlük a nyers szöveget
                 for page in doc:
                     full_text += page.get_text()
+
+                # törvény végi lábjegyzetek eltávolítása
+                full_text = strip_footnote_apparatus(full_text)    
 
                 # regex: csak a sor elején kezdődő mintát fogadja el
                 # kiszűri a mondat közbeni hivatkozásokat más paragrafusokra - korábban probklémát okozott

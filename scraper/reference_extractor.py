@@ -168,7 +168,7 @@ def extract_all_references():
                 rows_to_insert.append((
                     law_id, sec_num, dst_topic, dst, ref_type, raw[:200], valid_from, valid_to, version_id
                 ))
-                if len(sample) < 25:
+                if len(sample) < 30:
                     sample.append({
                         "src": f"{topic} {sec_num}",
                         "dst": f"{dst_topic or topic} {dst}",
