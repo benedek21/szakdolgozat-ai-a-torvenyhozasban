@@ -1,6 +1,8 @@
 psycopg2-binary==2.9.9  # adatbázis kapcsolathoz
 python-dotenv==1.0.1    # környezeti változók kezeléséhez
 pymupdf==1.23.26        # pdf fájlok olvasásához
+networkx==3.3           # hálózatelemzés 
+scipy==1.14.1           # a networkx pagerank-je
 jupyter
 pandas
 matplotlib

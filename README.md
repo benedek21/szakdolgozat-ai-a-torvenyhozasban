@@ -20,7 +20,7 @@ A rendszer mikroszolgáltatás-alapú, konténerizált környezetben működik:
 * **Embedding modell:** `intfloat/multilingual-e5-large` (1024 dimenzió, GPU-n fut)
 * **LLM:** `qwen2.5:7b` & `llama3.2:3b` lokálisan futtatva Ollama-val
 * **NLI modell:** `mDeBERTa-v3-base-mli-xnli` - Groundedness méréséhez, lokálisan futtatva
-* **Adatforrás:** Nemzeti Jogszabálytár (ÁFA és SZJA törvények 2010–2027 közötti PDF verziói)
+* **Adatforrás:** Nemzeti Jogszabálytár (njt.hu) — ÁFA és SZJA törvények 2010–2027 közötti PDF verziói (48 verzió: 22 ÁFA + 26 SZJA), az njt.hu **új exportformátumában** (oldalankénti lábjegyzet-apparátus, tipográfiailag kódolt jogszabály-hierarchia)
 
 ---
 
@@ -63,15 +63,17 @@ Docker belső hálóján kommunikálnak.
 
 ## Adatbázis séma
 
-Az adatbázis 5 táblából áll, amelyek a feldolgozási pipeline egyes lépéseit fedik le:
+Az adatbázis 7 táblából áll, amelyek a feldolgozási pipeline egyes lépéseit fedik le:
 
 | Tábla | Szerepe |
 | :--- | :--- |
 | `laws` | A törvények statikus metaadatai (név, azonosító, témakör) |
 | `law_versions` | Egy törvény időbeli verziói — melyik PDF mettől meddig volt hatályos |
-| `law_sections` | Paragrafus szintű bontás, tisztított szöveg és MD5 hash |
+| `law_sections` | Paragrafus szintű bontás, tisztított szöveg, MD5 hash és a **jogszabályi hierarchia** (`part`, `chapter`, `chapter_title`, `section_title`) |
 | `section_changes` | Verzióközi változáskövetés — mi változott, mi maradt ugyanaz |
 | `document_chunks` | Feldarabolt, vektorizált szövegegységek metaadatokkal és embedding vektorral |
+| `section_references` | GraphRAG gráf-élek: „az X szakasz hivatkozik az Y szakaszra" |
+| `graph_metrics` | Hálózatelemzési metrikák szakaszonként (fokszám, PageRank, betweenness, komponens) |
 
 A részletes tábla- és mezőleírásokat a [`database_readme.md`](database_readme.md) tartalmazza.
 
@@ -84,15 +86,41 @@ A szkripteket az alábbi sorrendben kell futtatni. Minden lépés a megelőző l
 ### 1. `main.py` — PDF-ek regisztrálása
 Beolvassa a `/app/data/afa` és `/app/data/szja` mappákban található PDF fájlokat, és felveszi őket az adatbázisba (`laws` és `law_versions` táblák). A fájlnévből kinyeri a hatálybalépés dátumát (pl. `2024-01-01_afa.pdf`). Minden újonnan felvett verzió `pending` státusszal kerül be.
 
+**Lemez ↔ adatbázis konzisztencia-ellenőrzés:** a futás végén összeveti a mappában lévő fájlokat a DB-ben regisztrált verziókkal, és nevesítve jelzi, ha egy fájl nem került be, vagy ha egy DB-rekord már nem létező fájlra mutat. A `cursor.rowcount` alapján a *tényleges* beszúrásokat számolja (a korábbi verzió az `ON CONFLICT DO NOTHING` esetén is „Hozzáadva"-t írt ki, így a kimenet nem a valóságot mutatta). Erre azért van szükség, mert ha a PDF-letöltés még folyamatban van — vagy a Docker Desktop bind-mountja még nem propagálta a friss fájlt a konténerbe —, csendben hiányos inventárium keletkezne.
+
 ```bash
 docker-compose run --rm scraper python main.py
 ```
 
 ### 2. `parser.py` — Szöveg kinyerése és paragrafusokra bontás
-A `pending` státuszú PDF verziókat feldolgozza: PyMuPDF-fel kinyeri a szöveget, regex alapján paragrafusonként (`§`) szétbontja, és elmenti a `law_sections` táblába. Minden paragrafushoz MD5 hash-t generál a duplikáció-szűréshez. Sikeres feldolgozás után a verzió státusza `extracted` lesz.
+A `pending` státuszú PDF verziókat feldolgozza, és a `law_sections` táblába menti. A kinyerés **tipográfia-alapú, span-szintű** (PyMuPDF `get_text("dict")`), nem a nyers szövegen futó regex-heurisztika.
+
+**Miért:** az njt.hu új exportformátumában a teljes állományon (48 PDF) mindössze **öt font** szerepel, és a fontnév maga kódolja a jogszabály hierarchiáját:
+
+| Font | Szerepe |
+| :--- | :--- |
+| `TimesNewRomanPSMT` | törzsszöveg |
+| `TimesNewRomanPS-BoldMT` | § jelölés (szakasz-fejléc) |
+| `TimesNewRomanPS-ItalicMT` | Fejezet, fejezet-alcím, melléklet-fejléc |
+| `TimesNewRomanPS-BoldItal` | szakaszcím (a § feletti cím) |
+| `Inter-Bold` | a dokumentum főcíme |
+
+A sor típusát az **első látható span** fontja és a sor legnagyobb betűmérete dönti el. Ez négy problémát old meg a gyökerénél:
+
+1. **Oldalankénti lábjegyzet-apparátus:** a jegyzetek 9,0 pt-osak, a fejléc/oldalszám 7,7 pt, a törzs 10,2–10,3 pt — a 10 pt alatti sorok egyszerűen kimaradnak. (A korábbi, végblokkos horgonyra épülő `strip_footnote_apparatus` az új formátumon használhatatlan volt: a nyitóformula az **1. oldal láblécében** illeszkedik, így a törvény 0,2%-át hagyta volna meg.)
+2. **Beragadt lábjegyzetszámok:** a felső indexű span-ok (`flags & 1`) nem kerülnek a szövegbe, tehát nincs több `(3)552 A viszonteladó` típusú szennyezés.
+3. **Hamis szakaszok:** a valódi szakasz-fejléc **bold**, a sor elejére csúszott § *hivatkozás* nem — így a korábbi `253/I. §` típusú hamis szakasz nem keletkezhet.
+4. **Jogszabályi hierarchia:** ugyanabban a bejárásban kinyeri a `part` / `chapter` / `chapter_title` / `section_title` értékeket.
+
+**Mellékletek:** az első `N. számú melléklet a(z) … törvényhez` fejlécnél a feldolgozás megáll — a mellékletek **szándékosan nem kerülnek az adatbázisba**. A `törvényhez` szó kötelező elem a mintában, különben a törzsszöveg hivatkozásai (`"az 1. számú mellékletben meghatározottak"`) is illeszkednének, és a feldolgozás már a 2. oldalon leállna.
+
+**Formátum-védelem:** ha a PDF-ben nincs `Lekérdezés ideje:` marker (tehát nem az új export), a parser **hibát jelez és kihagyja a fájlt** — nem gyárt csendben rossz adatot a nem érvényes tipográfiai feltevésekkel.
+
+**Idempotens mentés:** `ON CONFLICT (version_id, section_number) DO UPDATE`, tehát az újrafuttatás felülírja a korábbi betöltést. (A korábbi `DO NOTHING` miatt egy javított parser nem frissítette a már betöltött adatot, csak teljes `DELETE` után.) A `--all` kapcsoló minden verziót újrafeldolgoz, nem csak a `pending`-eket.
 
 ```bash
 docker-compose run --rm scraper python parser.py
+docker-compose run --rm scraper python parser.py --all   # minden verzió újra
 ```
 
 ### 3. `data_analyzer.py` — Szövegtisztítás
@@ -101,7 +129,10 @@ A már kinyert szövegeken futtatja a tisztítási pipeline-t:
 - **Whitespace normalizálás:** dupla szóközök, sortörések egységesítése
 - **§-jel formázás:** pl. `"1§"` → `"1. §"`
 - **Bekezdésszámozás:** pl. `"(1)Az adóalany"` → `"(1) Az adóalany"`
-- **Keresztbeutalások egységesítése:** pl. `"5. § (7) bekezdésének"` → `"5. § (7) bek."`
+
+A tipográfia-alapú parser már eleve tiszta szöveget ad, így ez a lépés ma inkább **védőháló**, mint érdemi tisztítás.
+
+> **Kivett lépés — keresztbeutalások egységesítése.** A `normalize_cross_references` **ragokat vágott le**, és ezzel nyelvtanilag hibás szöveget hagyott a RAG-korpuszban: `"121. §-on alapul"` → `"121. § alapul"`, `"(4) bekezdésben meghatározott"` → `"(4) bek. meghatározott"`, `"161. §-ban nem szabályozott"` → `"161. § nem szabályozott"`. A hivatkozás-kinyerés **nem igényli**: a `reference_extractor.py` a `SECTION_REF_PATTERN` `num` csoportjából képzi a gráf-élt, ami a ragtól független — a normalizált `bek.` forma csak a `raw_match` diagnosztikai mezőt gazdagította. Az alkalmazott elv: a **tárolt szöveg legyen forráshű**, a normalizálást a fogyasztó végezze a saját olvasásán. A függvény a fájlban maradt, csak a pipeline-ból van kivéve.
 
 Először mindig `dry_run=True` módban futtatandó, hogy ellenőrizhetők legyenek a változások mentés előtt.
 
@@ -129,6 +160,8 @@ docker-compose run --rm scraper python gap_analysis.py
 3. Ha egy egység még így is meghaladja az 1600 karaktert, mondathatáron vágja tovább átfedéssel
 
 Csak a jelenleg hatályos szakaszokat (`valid_from <= ma` és `valid_to >= ma`) tölti be, így a `rag.py` lekérdezésénél nem kerülnek be lejárt vagy jövőbeli verziók. Az eredmény a `document_chunks` táblába kerül metaadatokkal együtt.
+
+**Hierarchia-előtag a chunk szövegében (contextual retrieval).** Minden chunk szövege egy kontextus-sorral kezdődik, pl. `ÁFA törvény | ADÓ MÉRTÉKE | 82. § | Adó mértéke`. Ez **szándékosan a `chunk_text`-be** kerül, nem csak a `metadata_text`-be: az `embedder.py` kizárólag a `chunk_text`-et vektorizálja (`passage: {chunk_text}`), tehát a `metadata_text` nem jutna be az embeddingbe. A hierarchia viszont pont azokat a kulcsszavakat hordozza, amiket a felhasználó kérdez („mennyi az áfakulcs" → `ADÓ MÉRTÉKE`), miközben a `law_sections.content` tiszta normatív szöveg marad — így a `content_hash`, a `gap_analysis.py` változáskövetése és a gráf-kinyerés érintetlen.
 
 ```bash
 docker-compose run --rm scraper python chunker.py
@@ -204,6 +237,7 @@ docker-compose run --rm embedder python search_test.py
 | Törvények listája | `SELECT * FROM laws;` |
 | Verziók és státuszok | `SELECT valid_from, processing_status FROM law_versions ORDER BY valid_from;` |
 | Feldolgozott szakaszok száma | `SELECT count(*) FROM law_sections;` |
+| Hierarchia kitöltöttsége | `SELECT count(*) AS szakasz, count(part) AS van_resz, count(chapter) AS van_fejezet, count(section_title) AS van_cim FROM law_sections;` |
 | Változáskövetés eredménye | `SELECT change_status, count(*) FROM section_changes GROUP BY change_status;` |
 | Generált chunkok száma | `SELECT count(*) FROM document_chunks;` |
 | Vektorizált chunkok száma | `SELECT count(*) FROM document_chunks WHERE embedding IS NOT NULL;` |
@@ -218,8 +252,17 @@ docker-compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
 
 ### Alapozás
 * **Docker környezet:** Multi-container architektúra kialakítása kód-szinkronizációval (volumes).
-* **Adatgyűjtés:** 120 törvényverzió automatizált adatbázisba vétele.
+* **Adatgyűjtés:** Törvényverziók automatizált adatbázisba vétele (jelenleg 48 verzió: 22 ÁFA + 26 SZJA).
 * **Alapszintű szegmentálás:** Sikeres bontás paragrafus (`§`) szinten.
+
+### Tipográfia-alapú kinyerés és jogszabály-hierarchia
+* **Formátumváltás kezelése:** az njt.hu új exportformátumára átállás — a `parser.py` teljes újraírása span-szintű, tipográfia-alapú kinyerésre a nyers szöveg + regex helyett.
+* **Determinisztikus apparátus-szűrés:** az oldalankénti lábjegyzetek, az ismétlődő oldal-fejléc és a felső indexű jegyzetszámok betűméret, illetve `flags` alapján maradnak ki — empirikus küszöb és LLM nélkül.
+* **Jogszabály-hierarchia kinyerése:** `part` / `chapter` / `chapter_title` / `section_title` oszlopok a `law_sections`-ben, a fontnévből levezetve (3 RÉSZ, 27 Fejezet az ÁFA-ban).
+* **Contextual retrieval:** a hierarchia a chunk szövegének előtagjaként kerül az embeddingbe, miközben a forrásszöveg tiszta marad.
+* **Idempotens pipeline:** a `parser.py` `ON CONFLICT DO UPDATE`-tel ír és `--all` kapcsolóval újrafuttatható, tehát egy javított parser nem igényel teljes adatbázis-törlést.
+* **Inventárium-ellenőrzés:** a `main.py` összeveti a lemezt és az adatbázist, így a hiányosan letöltött állomány nem okoz csendben hiányos korpuszt.
+* **Eredmény:** 12 176 szakasz (ÁFA 8425 + SZJA 3751), hierarchia mindenhol kitöltve, 0 szakasz nélküli verzió.
 
 ### Adatminőség és redundancia-analízis
 * **Szemantikai hash-generáló:** MD5 alapú hashing bevezetése az átfedések azonosítására.
@@ -243,6 +286,8 @@ docker-compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
 ---
 
 ## Redundancia vizsgálat eredménye (adattisztítás előtt)
+
+> **Megjegyzés:** az alábbi számok a **korábbi, régi formátumú** PDF-állományon (120 verzió) készültek, és történeti referenciaként maradtak itt. Az állomány cseréje és a tipográfia-alapú kinyerés után az aktuális korpusz 48 verzió / 12 176 szakasz.
 
 ```sql
 SELECT 
@@ -274,5 +319,7 @@ A 10 legtöbbet módosított paragrafus:
 ---
 ### Jövőbeli tervek:
 - Keresési rangsorolás finomhangolása dátum alapján
-- Mellékletek feldolgozása
+- **Mellékletek feldolgozása** — jelenleg a parser az első melléklet-fejlécnél megáll, a mellékletek nem kerülnek az adatbázisba. Nyitott kérdés, hogy milyen egységként kerüljenek be (a 82. § az 5%-os kulcshoz a 3. számú mellékletre hivatkozik, tehát a gráf-élek egy része emiatt nem teljes).
+- **Historikus visszakeresés** — a levágott lábjegyzet-apparátus módosítás-történeti metaadatot hordoz („a 6. § (4) bek. b) pontja a 2022: XLV. törvény 35. §-ával megállapított szöveg"); ez a forrás-PDF-ekből bármikor újra kinyerhető egy `law_versions.footnote_apparatus` oszlopba, majd egy `law_change_notes` táblába strukturálható.
+- **Hatályon kívül helyezett szakaszok nyilvántartása** — a parser jelenleg kihagyja az üres törzsű szakaszokat (ÁFA 26, SZJA 32 darab). A historikus funkcióhoz érdemes lenne egy `status` oszloppal megőrizni őket, mert a rájuk mutató hivatkozások valódiak.
 - Ellentmondások automatikus detektálása
