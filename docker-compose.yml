@@ -4,7 +4,7 @@ services:
     container_name: onlab_ollama
     restart: unless-stopped
     volumes:
-      - ollama_models:/root/.ollama   # letöltött LLM-ek perzisztens tárolása
+      - E:/Ollama:/root/.ollama   # E:\Ollama megosztása a Dockerrel, duplikáció nélkül
     ports:
       - "11434:11434"                 # csak kényelmi/diagnosztikai kitettség; a szolgáltatások a docker hálón érik el
     deploy:
@@ -113,7 +113,4 @@ services:
           devices:
             - driver: nvidia
               count: 1
-              capabilities: [gpu]
-
-volumes:
-  ollama_models:
+              capabilities: [gpu]
