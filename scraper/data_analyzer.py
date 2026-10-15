@@ -125,7 +125,7 @@ def clean_text_pipeline(text: str) -> str:
     text = normalize_whitespace(text)
     text = fix_paragraph_sign_spacing(text)
     text = fix_section_numbering(text)
-    text = normalize_cross_references(text)
+    #text = normalize_cross_references(text)
     
     return text
 

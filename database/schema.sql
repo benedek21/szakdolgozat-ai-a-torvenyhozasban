@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS law_sections (
     content TEXT NOT NULL,                      -- a paragrafus szövege
     content_hash TEXT,
     page_number INTEGER,                        -- melyik oldalon van?
+    part VARCHAR(50),                           -- pl. "MÁSODIK RÉSZ"
+    chapter VARCHAR(50),                        -- pl. "VIII. Fejezet"
+    chapter_title VARCHAR(255),                 -- pl. "ADÓ MÉRTÉKE"
+    section_title VARCHAR(255),                 -- pl. "Adó mértéke" (a § feletti cím)
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(version_id, section_number)
 );

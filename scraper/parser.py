@@ -1,6 +1,7 @@
 import fitz # PyMuPDF a PDF olvasáshoz
 import re # Regex a daraboláshoz
 import os # Fájlkezelés
+import sys
 import psycopg2 # Postgres kapcsolat
 import hashlib # hash generálás a fájlokhoz
 from dotenv import load_dotenv
@@ -8,152 +9,315 @@ from dotenv import load_dotenv
 load_dotenv()
 DB_URL = os.getenv("DATABASE_URL")
 
-# a törvények lábjegyzeteit legkönnyebben ez alapján a mondat alapján lehet felismerni
-FOOTNOTE_APPARATUS_ANCHOR = re.compile(
-    r'\d*A törvényt az Országgyűlés a[z]?\s.{0,60}?ülésnapján\s.{0,20}?fogadta el',
-    re.DOTALL
+BODY_MIN_SIZE = 10.0 # szövegtörzs
+FLAG_SUPERSCRIPT = 1 # span 
+
+FONT_BOLD = "TimesNewRomanPS-BoldMT"
+FONT_ITALIC = "TimesNewRomanPS-ItalicMT"
+FONT_BOLDITAL = "TimesNewRomanPS-BoldItal"
+
+# szakasz fejléc
+SECTION_RE = re.compile(r'^(\d+(?:/[A-Z])?)\.\s*§')
+
+# első-rész
+PART_RE = re.compile(
+    r'^(ELSŐ|MÁSODIK|HARMADIK|NEGYEDIK|ÖTÖDIK|HATODIK|HETEDIK|NYOLCADIK|KILENCEDIK|TIZEDIK|TIZENEGYEDIK|TIZENKETTEDIK|TIZENHARMADIK|TIZENNEGYEDIK|TIZENÖTÖDIK|TIZENHATODIK|TIZENHETEDIK|TIZENNYOLCADIK)\s+RÉSZ$'
 )
 
-def strip_footnote_apparatus(full_text: str) -> str:
-    # levágja a törvény végén a lábjegyzetet
-    m = FOOTNOTE_APPARATUS_ANCHOR.search(full_text)
-    if not m:
-        return full_text
-    return full_text[:m.start()].rstrip()
+# "I. fejezet", "XV/A. Fejezet"
+CHAPTER_RE = re.compile(r'^([IVXLCDM]+(?:/[A-Z])?)\.\s*Fejezet$')
 
-def normalize_section_number(sec_num: str) -> str:
-    # A paragrafusszámot kanonikus "N. §" alakra hozza, hogy ugyanaz a
-    # paragrafus verziók között MINDIG azonos section_number-t kapjon.
-    # A regex változó whitespace-t engedhet ("14.§", "14.  §", "14 . §"),
-    # ez pedig eltérő section_number-t és így eltérő content_hash-t okozna,
-    # amitől a gap_analysis.py tévesen 'modified'-nak minősítene egy
-    # valójában változatlan szakaszt. Kezeli a "/A", "/B" toldatokat is
-    # (pl. "85/A. §").
-    if not sec_num:
+# mellékletek kezdete
+ANNEX_HEAD_RE = re.compile(
+    r'\d+(?:/[A-Z])?\.\s*számú\s+melléklet\s+a[z]?\s.*törvényhez'
+)
+
+# ismétlődő oldal fejléc címsora
+RUNNING_HEAD_RE = re.compile(r'^\d{4}\.\s*évi\s+[IVXLCDM]+\.\s*törvény$')
+SUBCHAPTER_RE = re.compile(r'^(\d+[a-z]?)\.\s*alfejezet$')
+
+NEW_FORMAT_MARKER = "Lekérdezés ideje:"
+
+def is_centered(spans, page_width, tolerance=25.0):
+    # a strukturális címek (RÉSZ, Fejezet, szakaszcím) középre igazítottak,
+    # a törzsszöveg balra zárt
+    x0 = min(s["bbox"][0] for s in spans)
+    x1 = max(s["bbox"][2] for s in spans)
+    return abs(((x0 + x1) / 2) - page_width / 2) < tolerance
+
+def iter_page_lines(page):
+    # az oldal sorait sorrendben adja vissza.
+    lines = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            if not spans:
+                continue
+            y = min(s["bbox"][1] for s in spans)
+            x = min(s["bbox"][0] for s in spans)
+            lines.append((round(y, 1), round(x, 1), spans))
+    lines.sort(key=lambda t: (t[0], t[1]))
+    return lines
+
+def classify_line(spans, page_width):
+    # egy sor típusát a tipográfiája alapján állapítja meg.
+    # visszatérés: (típus, szöveg)
+
+    visible = [s for s in spans if not (s.get("flags", 0) & FLAG_SUPERSCRIPT)]
+    if not visible:
+        return ("skip", "")
+
+    text = "".join(s["text"] for s in visible).strip()
+    if not text:
+        return ("skip", "")
+
+    head = visible[0]
+    font = head.get("font", "")
+    max_size = max(s.get("size", 0) for s in visible)
+
+    # 1) apparátus: lábjegyzetek
+    if max_size < BODY_MIN_SIZE:
+        return ("skip", "")
+
+    # 2) az ismétlődő oldal-fejléc címsora
+    if RUNNING_HEAD_RE.match(text):
+        return ("skip", "")
+
+    # 3) a dokumentum főcíme
+    if font.startswith("Inter"):
+        return ("doc_title", text)
+
+    # 4) MELLÉKLET-fejléc
+    if ANNEX_HEAD_RE.search(text):
+        return ("annex", text)
+
+    # 5) szakasz-fejléc
+    if font == FONT_BOLD and SECTION_RE.match(text):
+        return ("section", text)
+
+    # 5b) alfejezet-cím: a § jelöléssel 
+    if SUBCHAPTER_RE.match(text):
+        return ("skip", "")
+
+    # 6) szakaszcím (a § feletti cím)
+    if font == FONT_BOLDITAL:
+        return ("section_title", text)
+
+    # 7) Rész / Fejezet / nagybetűs fejezet-alcím
+    if PART_RE.match(text) and is_centered(visible, page_width):
+        return ("part", text)
+    if CHAPTER_RE.match(text):
+        return ("chapter", text)
+    if font == FONT_ITALIC and is_centered(visible, page_width) and text.isupper():
+        return ("chapter_title", text)
+
+    return ("body", text)
+
+def normalize_text(text):
+    # egységesíti a szóközöket és a § írásmódját
+    if not text:
         return ""
-    m = re.match(r'\s*(\d+)(?:\s*/\s*([A-Za-z]))?\s*\.?\s*§', sec_num)
-    if not m:
-        # ismeretlen forma: legalább a whitespace-t normalizáljuk
-        return re.sub(r'\s+', ' ', sec_num).strip()
-    number = m.group(1)
-    suffix = f"/{m.group(2).upper()}" if m.group(2) else ""
-    return f"{number}{suffix}. §"
+    text = re.sub(r'[\u00a0\u2000-\u200a\u202f\u205f\u3000]', ' ', text)
+    text = re.sub(r'\s+', ' ', text)
+    text = re.sub(r'(\d)\s*\.\s*§', r'\1. §', text)                 # "14 . §" -> "14. §"
+    text = re.sub(r'(\(\d+\))([A-ZÁÉÍÓÖŐÚÜŰ])', r'\1 \2', text)     # "(1)Az" -> "(1) Az"
+    return text.strip()
 
+def join_lines(lines):
+    # a szakasz sorait egybefüggő szöveggé fűzi, a PDF-tördelés hibáit javítva
+    out = ""
+    for ln in lines:
+        ln = ln.strip()
+        if not ln:
+            continue
+        if not out:
+            out = ln
+        elif out.endswith("-") and ln[:1].islower():
+            # sorvégi elválasztás: "adó-" + "alany" -> "adóalany"
+            out = out[:-1] + ln
+        else:
+            out = out + " " + ln
+    return normalize_text(out)
+
+def extract_sections(pdf_path):
+    # egy PDF-ből kinyeri a normatív szakaszokat a hierarchia-metaadatokkal.
+    doc = fitz.open(pdf_path)
+
+    # formátum-ellenőrzés
+    probe = "".join(doc[i].get_text() for i in range(min(3, doc.page_count)))
+    if NEW_FORMAT_MARKER not in probe:
+        doc.close()
+        raise ValueError(
+            "Nem jó formátumú PDF"
+        )
+
+    sections = []
+    current = None                                  # az éppen gyűjtött szakasz
+    part = chapter = chapter_title = None           # az aktuális hierarchia
+    pending_title = None                            # a következő § címe
+    stopped = False
+
+    for pno in range(doc.page_count):
+        page = doc[pno]
+        pw = page.rect.width
+
+        for _y, _x, spans in iter_page_lines(page):
+            kind, text = classify_line(spans, pw)
+
+            if kind == "skip" or kind == "doc_title":
+                continue
+
+            if kind == "annex":
+                stopped = True          # a mellékletek nem kerülnek az adatbázisba
+                break
+
+            if kind == "part":
+                part, chapter, chapter_title, pending_title = text, None, None, None
+                continue
+
+            if kind == "chapter":
+                chapter, chapter_title, pending_title = text, None, None
+                continue
+
+            if kind == "chapter_title":
+                chapter_title = text
+                continue
+
+            if kind == "section_title":
+                pending_title = text
+                continue
+
+            if kind == "section":
+                if current:
+                    sections.append(current)        # az előző szakasz lezárása
+                m = SECTION_RE.match(text)
+                current = {
+                    "section_number": f"{m.group(1)}. §",   # kanonikus alak
+                    "part": part,
+                    "chapter": chapter,
+                    "chapter_title": chapter_title,
+                    "section_title": pending_title,
+                    "page_number": pno + 1,
+                    "lines": [],
+                }
+                # a § jelölés utáni szövegrész ugyanabban a sorban folytatódik
+                rest = text[m.end():].strip()
+                if rest:
+                    current["lines"].append(rest)
+                pending_title = None
+                continue
+
+            if kind == "body" and current:
+                current["lines"].append(text)
+
+        if stopped:
+            break
+
+    if current:
+        sections.append(current)
+    doc.close()
+
+    for s in sections:
+        s["content"] = join_lines(s.pop("lines"))
+
+    # a 10 karakternél rövidebb találat tördelési maradék, nem szakasz
+    return [s for s in sections if len(s["content"]) > 10]
 
 def generate_hash(law_id, section_num, text):
-    # hash-t generál a szövegből (md5 hash). Összefűzve a törvény azonosítót, a paragrafusszámot és a szöveget, így a hash egyedi lesz
-    # kisbetűssé alakítás és a szöközök eltávolítása, hogy a minimális különbségek ne számítsanak
     clean_text = f"{law_id}|{section_num}|{text.lower().strip()}"
     return hashlib.md5(clean_text.encode('utf-8')).hexdigest()
 
-def clean_content(text):
-    # eltávolítja a felesleges zajt pl dupla szóközök, üres sorok, 
-    # szekciók végére ragadt fejezetcímek (pl "Alkalmazási hatály")
-
-    if not text:
-        return ""
-    
-    # sortörések és felesleges szóközözök normalizálása
-    # felbontás sorokra, minden sor elejét/végét levágja, és csak a nem üres sorokat tartja meg
-    lines = [line.strip() for line in text.split('\n') if line.strip()]
-    if not lines:
-        return ""
-    
-    # fejezetcímek felismerése és eltávolítása
-    # ha az utolsó sor rövid és nem mondatzáró írásjellel végződik, akkor valószínűleg egy fejezetcím
-    last_line = lines[-1]
-    if len(last_line) < 50 and not last_line.endswith(('.', '!', '?', '”', '"',":",";",")","]",",","}")):
-        lines = lines[:-1]
-
-    # visszaalakítja egybefüggő szöveggé, sorokat szóközökkel választva el
-    return " ".join(lines)
-
-def process_pending_pdfs():
+def process_pdfs(only_pending=True):
+    # feldolgozza a law_versions PDF-jeit.
+    # only_pending=True  -> csak a 'pending' státuszúakat
+    # only_pending=False -> mindet újra 
     conn = None
     try:
-        # adatbázis kapcsolat létrehozása
         conn = psycopg2.connect(DB_URL)
         cursor = conn.cursor()
 
-        # megkeresi a feldolgozatlan pdf verziókat
-        cursor.execute("SELECT id, source_pdf_path, law_id FROM law_versions WHERE processing_status = 'pending' ORDER BY id;")
-        pending_versions = cursor.fetchall()
-        total = len(pending_versions)
+        if only_pending:
+            cursor.execute("""
+                SELECT id, source_pdf_path, law_id FROM law_versions
+                WHERE processing_status = 'pending' ORDER BY id;
+            """)
+        else:
+            cursor.execute("""
+                SELECT id, source_pdf_path, law_id FROM law_versions ORDER BY id;
+            """)
+        versions = cursor.fetchall()
+        total = len(versions)
 
-        # ha nincs mit csinálni, kilép
         if total == 0:
-            print("Nincs feldolgozatlan fájl")
+            print("Nincs feldolgozandó fájl "
+                  "(az összes verzió feldolgozásához: python parser.py --all)")
             return
-        
-        # végigmegy a listán és számolja a haladást
-        for index, (v_id, rel_path, law_id) in enumerate(pending_versions, 1):
+
+        ok_files = 0
+        failed = []
+
+        for index, (v_id, rel_path, law_id) in enumerate(versions, 1):
             full_path = os.path.join("/app/data", rel_path)
-            print(f"[{index}/{total}] Feldolgozás: {full_path}")
-            
+            print(f"[{index}/{total}] Feldolgozás: {rel_path}")
+
             try:
-                # megnyitja a PDF fájlokat
-                doc = fitz.open(full_path)
-                full_text = ""
+                sections = extract_sections(full_path)
 
-                # végiglapozza az összes oldalt és kinyeri belőlük a nyers szöveget
-                for page in doc:
-                    full_text += page.get_text()
+                for s in sections:
+                    sec_hash = generate_hash(law_id, s["section_number"], s["content"])
+                    cursor.execute("""
+                        INSERT INTO law_sections
+                            (version_id, section_number, content, content_hash,
+                             page_number, part, chapter, chapter_title, section_title)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (version_id, section_number) DO UPDATE
+                            SET content       = EXCLUDED.content,
+                                content_hash  = EXCLUDED.content_hash,
+                                page_number   = EXCLUDED.page_number,
+                                part          = EXCLUDED.part,
+                                chapter       = EXCLUDED.chapter,
+                                chapter_title = EXCLUDED.chapter_title,
+                                section_title = EXCLUDED.section_title;
+                    """, (
+                        v_id, s["section_number"], s["content"], sec_hash,
+                        s["page_number"], s["part"], s["chapter"],
+                        s["chapter_title"], s["section_title"],
+                    ))
 
-                # törvény végi lábjegyzetek eltávolítása
-                full_text = strip_footnote_apparatus(full_text)    
+                cursor.execute(
+                    "UPDATE law_versions SET processing_status = 'extracted' WHERE id = %s;",
+                    (v_id,)
+                )
+                conn.commit()          
+                ok_files += 1
 
-                # regex: csak a sor elején kezdődő mintát fogadja el
-                # kiszűri a mondat közbeni hivatkozásokat más paragrafusokra - korábban probklémát okozott
-                # a (?:/[A-Z])? elfogja a toldatos paragrafusokat is (pl. "85/A. §"),
-                # amelyek egyébként beleragadnának az előző szakasz szövegébe
-                section_pattern = r'(?m)^(\d+(?:/[A-Z])?\.\s*§)'
-
-                # a re.split megőrzi a zárójelben lévő csoportot
-                sections = re.split(section_pattern, full_text)
-
-                # az első elem a törvény címe és bevezetője, ezt átugorja 
-                processed_count = 0
-                for i in range (1, len(sections), 2):
-                    sec_num = normalize_section_number(sections[i])  # kanonikus "N. §" alak
-                    raw_content = sections[i+1].strip() if (i+1) < len(sections) else "" # a paragrafus szövege
-
-                    # ha a szöveg "bekezdése", "pontja" szavakkal kezdődik,
-                    # valószínűleg egy hivatkozás töredéke, nem új paragrafus
-                    if raw_content.lower().startswith(("bekezdése", "pontja","alpontja")):
-                        continue
-
-                    sec_content = clean_content(raw_content)
-                    if len(sec_content) > 10:
-                        sec_hash = generate_hash(law_id, sec_num, sec_content)
-
-                        # ON CONFLICT: megakadályozza a duplikációt, ha kétszer futna le
-                        cursor.execute("""
-                            INSERT INTO law_sections (version_id, section_number, content, content_hash)
-                            VALUES (%s, %s, %s, %s)
-                            ON CONFLICT (version_id, section_number) DO NOTHING;
-                        """, (v_id, sec_num, sec_content, sec_hash))
-                        processed_count += 1
-
-                # ha a fájl minden paragrafusa bekerült, átállítja a státuszt 'extracted'-re
-                cursor.execute("UPDATE law_versions SET processing_status = 'extracted' WHERE id = %s;", (v_id,))
-
-                # fájlonként commitol, hogy ne vesszen el semmi egy hiba esetén
-                conn.commit()
-                print(f"Sikeresen feldolgozva: {processed_count} paragrafus")
+                last = sections[-1]["section_number"] if sections else "-"
+                print(f"    {len(sections)} szakasz (utolsó: {last})")
 
             except Exception as e:
-                # ha egy konkrét PDF hibás, azt kiírja, visszagörgeti a változásokat és megy tovább a következő fájlra
-                print(f"Hiba történt a fájl ({rel_path}) feldolgozás során: {e}")
+                print(f"    HIBA ({rel_path}): {e}")
+                failed.append((rel_path, str(e)))
                 conn.rollback()
+
+        print(f"\n{'=' * 60}")
+        print(f"Sikeres fájlok: {ok_files}/{total}")
+        if failed:
+            print(f"Hibás fájlok:   {len(failed)}")
+            for path, err in failed:
+                print(f"  - {path}: {err}")
+
     except Exception as e:
-        # ez az ág akkor fut le, ha az adatbázis kapcsolat létrehozása nem sikerül
         print(f"Adatbázis hiba történt: {e}")
     finally:
-        # a végén bezárja a kapcsolatot, ha létre lett hozva
         if conn:
             cursor.close()
             conn.close()
             print("Adatbázis kapcsolat biztonságosan lezárva")
 
 if __name__ == "__main__":
-    process_pending_pdfs()
+    process_pdfs(only_pending="--all" not in sys.argv)
+
+
+
+
+

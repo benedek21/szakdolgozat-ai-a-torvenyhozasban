@@ -28,14 +28,7 @@ _embedding_model = None
 _reranker_model = None
 
 def get_device():
-    # A retrieval-modelleket (embedding + reranker) TUDATOSAN CPU-n futtatjuk.
-    # A GPU csak 6 GB (RTX 2060): ha az e5-large (~2 GB) + reranker is a VRAM-ba
-    # kerül, akkor az Ollama LLM már NEM fér el teljesen -> a generálás (a
-    # válaszidő ~98%-a) CPU-ra szorul és drasztikusan lelassul (mérve: 4/37
-    # réteg GPU-n, 79% CPU, ~60-80 s). Ha a retrieval CPU-n van, az LLM 100%
-    # GPU-ra fér és a generálás ~11-36 s. Az embedding CPU-n gyors (~0.1-0.7 s),
-    # ezért a teljes VRAM-ot az Ollama LLM-nek hagyjuk.
-    # Nagyobb (>=12 GB) GPU-n itt "cuda"-ra állítható vissza.
+
     return "cpu"
 
 def get_embedding_model():
@@ -48,8 +41,6 @@ def get_embedding_model():
     return _embedding_model
 
 def get_reranker():
-    # A rerankert egyszer töltjük be és cache-eljük — korábban minden kérdésnél
-    # újra példányosult (RAM- és időpazarlás). Device: lásd get_device().
     global _reranker_model
     if _reranker_model is None:
         device = get_device()
@@ -59,8 +50,6 @@ def get_reranker():
     return _reranker_model
 
 def detect_law_filter(query: str):
-    # megpróbálja azonosítani melyik törvényre vonatkozik a kérdés
-    # ha nem egyértelmű, None-t ad vissza és mindkét törvényben keres
     query_lower = query.lower()
     if any(w in query_lower for w in ["áfa", "általános forgalmi", "forgalmi adó", "áfá"]):
         return "AFA"
@@ -122,9 +111,6 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     embedding_str = "[" + ",".join(str(x) for x in embedding) + "]"
     law_filter_clause = "AND l.topic = %s" if law_filter else ""
 
-    # Paraméterek a query-beli %s helyőrzők sorrendjében:
-    #   1) embedding (vector_scores CTE), 2) target_date, 3) opcionális law_filter,
-    #   4) query (text_scores CTE), 5) limit
     params = [embedding_str, target_date]
     if law_filter:
         params.append(law_filter)
@@ -214,7 +200,6 @@ def search_mmr(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT,
     return [candidates[i] for i in selected_indices]
 
 def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode="rerank"):
-    # A retrieve immár csak egy tiszta elágazás (router), amely biztonságosan meghívja az alfüggvényeket
     if search_mode == "dense":
         return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date)
     elif search_mode == "hybrid":
@@ -242,7 +227,6 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
     
     search_start = time.time()
     
-    # Itt a rugalmas retrieve hívás a target_date-tel, search_mode-dal és limit-tel
     results = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
     
     search_time = (time.time() - search_start) * 1000

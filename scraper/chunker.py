@@ -62,7 +62,7 @@ def _append_recursive(chunks, text, limit):
 def process_chunks(dry_run: bool = True):
     # chunkolási stratégia:
     # 1. minden szakasz legfrissebb verziója -> jelenlegi állapot kereshetősége
-    # 2. csak a 'modified' státuszú szakaszok régi verziói -> változástörténet
+    # 2. a jogszabályi hierarchia a chunk szövegének elejére kerül
     # args:
     # dry_run: ha True, csak megmutatja az eredményeket, de nem menti el
 
@@ -88,8 +88,11 @@ def process_chunks(dry_run: bool = True):
                 vd.valid_from, 
                 vd.valid_to, 
                 ls.section_number, 
-                ls.content, 
-                'active' AS forrás
+                ls.content,
+                ls.part,
+                ls.chapter,
+                ls.chapter_title,
+                ls.section_title
             FROM law_sections ls
             JOIN version_dates vd ON ls.version_id = vd.version_id
             JOIN law_versions lv ON ls.version_id = lv.id
@@ -106,23 +109,47 @@ def process_chunks(dry_run: bool = True):
         chunk_counter = 0
         sample_chunks = []
 
-        for s_id, short_name, valid_from, valid_to, sec_num, content, forras in sections:
+        for (s_id, short_name, valid_from, valid_to, sec_num, content,
+             part, chapter, chapter_title, section_title) in sections:
+
             start_date = valid_from.strftime("%Y.%m.%d")
             end_date = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
 
-            metadata = f"Törvény: {short_name} | Szakasz: {sec_num} | Hatályos: {start_date} - {end_date}"
+            # a jogszabályi hierarchia egy soros kontextusa
+            hierarchy = [p for p in (part, chapter, chapter_title) if p]
+            hierarchy_text = " > ".join(hierarchy)
+
+            metadata = (
+                f"Törvény: {short_name} | "
+                f"{hierarchy_text + ' | ' if hierarchy_text else ''}"
+                f"Szakasz: {sec_num}"
+                f"{f' ({section_title})' if section_title else ''} | "
+                f"Hatályos: {start_date} - {end_date}"
+            )
+
+            # az embedder a chunk_text-et vektorizálja
+            context_bits = [short_name]
+            if chapter_title:
+                context_bits.append(chapter_title)
+            elif part:
+                context_bits.append(part)
+            context_bits.append(sec_num)
+            if section_title:
+                context_bits.append(section_title)
+            context_prefix = " | ".join(context_bits)
 
             chunks = split_into_chunks(content)
 
             for i, chunk in enumerate(chunks):
+                chunk_with_context = f"{context_prefix}\n{chunk}"
+
                 if len(sample_chunks) < 5:
                     sample_chunks.append({
                         'section': sec_num,
-                        'forras': forras,
                         'chunk_index': i,
                         'total_chunks': len(chunks),
-                        'length': len(chunk),
-                        'preview': chunk[:100]
+                        'length': len(chunk_with_context),
+                        'preview': chunk_with_context[:140]
                     })
 
                 if not dry_run:
@@ -135,7 +162,7 @@ def process_chunks(dry_run: bool = True):
                                 chunk_text = EXCLUDED.chunk_text,
                                 token_count = EXCLUDED.token_count,
                                 embedding = NULL;
-                    """, (s_id, i, metadata, chunk, len(chunk)))
+                    """, (s_id, i, metadata, chunk_with_context, len(chunk_with_context)))
 
                 chunk_counter += 1
 
@@ -151,7 +178,7 @@ def process_chunks(dry_run: bool = True):
             print(f"\nMinta chunkok (első {len(sample_chunks)}):")
             for sc in sample_chunks:
                 parts_info = f"({sc['chunk_index']+1}/{sc['total_chunks']})" if sc['total_chunks'] > 1 else ""
-                print(f"\n  {sc['section']} {parts_info} [{sc['forras']}] — {sc['length']} karakter")
+                print(f"\n  {sc['section']} {parts_info} — {sc['length']} karakter")
                 print(f"  {sc['preview']}...")
 
         if not dry_run:
@@ -176,10 +203,5 @@ def process_chunks(dry_run: bool = True):
             conn.close()
 
 if __name__ == "__main__":
-    # ELŐSZÖR mindig dry_run=True
-    #print("DRY RUN futtatás - csak megmutatja az eredményeket, nem menti el:")
-    #process_chunks(dry_run=True)
-
-    # Ha megfelelőek az eredmények, kommenteld ki a fentit és futtasd ezt:
-    print("Éles futtatás - változások mentése:")
+    print("Chunker futtatás - változások mentése:")
     process_chunks(dry_run=False)
