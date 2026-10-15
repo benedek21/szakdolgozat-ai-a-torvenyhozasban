@@ -102,7 +102,7 @@ def compute_metrics(G):
     components.sort(key=lambda comp: (-len(comp), sorted(comp)))
 
     component_id = {}
-    for cid, comp in enumerate(components, 1):
+    for cid, comp in enumerate(components):
         for node in comp:
             component_id[node] = cid
 
@@ -113,7 +113,7 @@ def compute_metrics(G):
             "out_degree": out_deg.get(node, 0),
             "pagerank": pagerank.get(node, 0.0),
             "betweenness": betweenness.get(node, 0.0),
-            "component_id": component_id.get(node, 0)
+            "component_id": component_id.get(node, 0),
         }
     return metrics, components
 
