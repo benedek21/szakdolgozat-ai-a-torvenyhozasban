@@ -73,8 +73,11 @@ def build_graph(cursor):
         G.add_edge(src_node, dst_node, ref_type=ref_type)
         edges_added += 1
 
+    # a DiGraph összevonja az ismétlődő (src, dst) párokat, ezért a tényleges élszám
+    # kevesebb lehet, mint a beolvasott él-sorok száma
     print(f"Csomópontok: {G.number_of_nodes()}")
-    print(f"Élek: {edges_added}")
+    print(f"Élek: {G.number_of_edges()}")
+    print(f"Beolvasott él-sorok: {edges_added} (ebből duplikált, összevont pár: {edges_added - G.number_of_edges()})")
     print(f"Kihagyott élek: {edges_skipped}")
 
     return G
