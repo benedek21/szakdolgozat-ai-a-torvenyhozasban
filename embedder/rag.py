@@ -14,9 +14,10 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
 # EMBEDDING_MODEL = "BAAI/bge-m3"
 RERANK_MODEL    = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-LLM_MODEL       = "qwen2.5:7b"
+# LLM_MODEL       = "qwen2.5:7b"
 # LLM_MODEL     = "llama3.2:3b"
 # LLM_MODEL     = "qwen2.5:3b"
+LLM_MODEL     = "gemma3:4b"
 
 RETRIEVAL_LIMIT = 3
 SEARCH_MODE     = "rerank"  # "dense" / "hybrid" / "rerank" / "mmr"
@@ -294,14 +295,25 @@ def build_context(results):
     return "\n\n".join(context_parts)
 
 def generate(query, context):
-    prompt = f"""Te egy magyar adójogi asszisztens vagy.
-    SZIGORÚ SZABÁLY: Kizárólag a FORRÁSSZÖVEGEK szakaszban szereplő szöveg alapján válaszolj. 
-    Ha a válasz nem szerepel a forrásban, írd: "A megadott forrásokban nem találtam választ."
-    NE használj saját tudást. NE hallucináld a választ. NE írj felsorolást, folyó szöveggel válaszolj.
-    UTASÍTÁS A RÉSZLETEZÉSRE: Válaszodat alaposan és részletesen fejtsd ki. Térj ki a kontextusban szereplő minden releváns feltételre, kivételre és jogszabályi hivatkozásra.
+#    prompt = f"""Te egy magyar adójogi asszisztens vagy.
+#    SZIGORÚ SZABÁLY: Kizárólag a FORRÁSSZÖVEGEK szakaszban szereplő szöveg alapján válaszolj. 
+#    Ha a válasz nem szerepel a forrásban, írd: "A megadott forrásokban nem találtam választ."
+#    NE használj saját tudást. NE hallucináld a választ. NE írj felsorolást, folyó szöveggel válaszolj.
+#    UTASÍTÁS A RÉSZLETEZÉSRE: Válaszodat alaposan és részletesen fejtsd ki. Térj ki a kontextusban szereplő minden releváns feltételre, kivételre és jogszabályi hivatkozásra.
+#
+#FORRÁSSZÖVEGEK:
+#{context}
+#
+#KÉRDÉS: {query}
+#
+# VÁLASZ:"""
 
-FORRÁSSZÖVEGEK:
+    prompt = f"""FORRÁSSZÖVEGEK:
 {context}
+
+Te egy magyar adójogi asszisztens vagy. A fenti forrásszövegek alapján válaszolj a kérdésre,
+folyó szöveggel, felsorolás nélkül, részletesen kifejtve: térj ki a forrásokban szereplő minden
+releváns feltételre, kivételre és jogszabályi hivatkozásra.
 
 KÉRDÉS: {query}
 
@@ -313,16 +325,16 @@ VÁLASZ:"""
                 "model": LLM_MODEL,
                 "prompt": prompt,
                 "stream": False,
-                "options": {"temperature": 0.1, "num_predict": 1024}
+                "options": {"temperature": 0.1, "num_predict": 1024, "num_ctx": 8192}
             },
             timeout=200
         )
         response.raise_for_status()
         return response.json().get("response", "").strip()
     except requests.exceptions.ConnectionError:
-        return f"HIBA: Nem sikerült csatlakozni az Ollama-hoz ({OLLAMA_HOST}). Ellenőrizd hogy fut-e az Ollama."
+        return f"Hiba: Nem sikerült csatlakozni az Ollama-hoz ({OLLAMA_HOST}). Ellenőrizd hogy fut-e az Ollama."
     except Exception as e:
-        return f"HIBA: {e}"
+        return f"Hiba: {e}"
 
 def ask(query):
     print(f"\n{'=' * 60}")
@@ -370,12 +382,17 @@ def ask(query):
     if SHOW_VALIDATION:
         from validator import validate
         scores = validate(query, context, answer)
+        def fmt(v):
+            return "Hiba" if v is None else f"{v:.2f}"
         print(f"\nRAG TRIAD Validáció:")
-        print(f"  Context Relevance:  {scores['context_relevance']:.2f} — mennyire releváns a visszakeresett szöveg")
-        print(f"  Groundedness:       {scores['groundedness']:.2f} — a válasz a forrásból következik-e")
-        print(f"  Answer Relevance:   {scores['answer_relevance']:.2f} — megválaszolja-e a kérdést")
-        avg = sum(scores.values()) / len(scores)
-        print(f"  Átlag:              {avg:.2f}")
+        print(f"  Context Relevance:  {fmt(scores['context_relevance'])} — mennyire releváns a visszakeresett szöveg")
+        print(f"  Groundedness:       {fmt(scores['groundedness'])} — a válasz a forrásból következik-e")
+        print(f"  Answer Relevance:   {fmt(scores['answer_relevance'])} — megválaszolja-e a kérdést")
+        ervenyes = [v for v in scores.values() if v is not None]
+        if ervenyes:
+            print(f"  Átlag:              {sum(ervenyes) / len(ervenyes):.2f}  (n={len(ervenyes)}, hibás mérések kihagyva)")
+        else:
+            print(f"  Átlag:              nincs érvényes mérés (minden mérő hibázott)")
 
     cursor.close()
     conn.close()

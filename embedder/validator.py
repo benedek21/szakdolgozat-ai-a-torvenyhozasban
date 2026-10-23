@@ -8,11 +8,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-# LLM_MODEL = "qwen2.5:7b"
-LLM_MODEL = "llama3.2:3b"
+LLM_MODEL = "qwen2.5:7b"
 
 # NLI Model neve
 NLI_MODEL_NAME = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
+
+NLI_DEVICE = "cpu"
 
 # lazy loading: csak az első groundedness híváskor töltödik be
 _nli_pipeline = None
@@ -21,8 +22,11 @@ def get_nli_pipeline():
     global _nli_pipeline
     if _nli_pipeline is None:
         from transformers import pipeline
-        device = 0 if torch.cuda.is_available() else -1
-        print(f"NLI modell betöltése: {NLI_MODEL_NAME}")
+        if NLI_DEVICE == "cuda" and torch.cuda.is_available():
+            device = 0
+        else:
+            device = -1
+        print(f"NLI modell betöltése: {NLI_MODEL_NAME} (device={'cuda' if device == 0 else 'cpu'})")
         _nli_pipeline = pipeline(
             "zero-shot-classification",
             model = NLI_MODEL_NAME,
@@ -31,9 +35,9 @@ def get_nli_pipeline():
         print("NLI modell betöltve.")
     return _nli_pipeline
 
-def ask_llm_json(prompt: str) -> dict:
+def ask_llm_json(prompt: str):
     # chain-of-thought és strukturált JSON kimenet kérése az LLM-től
-    # a "format": "json" paraméter garantálja, hogy JSON-t ad vissza
+    # hiba esetén None-t ad vissza
     try:
         response = requests.post(
             f"{OLLAMA_HOST}/api/generate",
@@ -44,6 +48,8 @@ def ask_llm_json(prompt: str) -> dict:
                 "format": "json",
                 "options": {
                     "temperature": 0.0,
+                    "seed": 42,
+                    "top_k": 1,
                     "num_predict": 512
                 }
             },
@@ -54,14 +60,15 @@ def ask_llm_json(prompt: str) -> dict:
         return json.loads(result_text)
     except json.JSONDecodeError as e:
         print(f"JSON parse hiba: {e}")
-        return {"score": 0.5, "reasoning": "JSON parse hiba"}
+        return None
     except Exception as e:
-        print(f"HIBA: {e}")
-        return {"score": 0.5, "reasoning": "Hiba történt a generálás során"}
+        print(f"Hiba: {e}")
+        return None
 
-def score_context_relevance(query: str, context: str) -> dict:
+def score_context_relevance(query: str, context: str):
     # context relevance mérése chain-of-thought segítségével
     # az llm először végiggondolja a relevanciát, majd pontszámot ad
+    # visszatérés: float [0,1], vagy None, ha a bíró modell hibázott
     prompt = f"""Értékeld, hogy a megadott forrásszöveg mennyire releváns a kérdés megválaszolásához.
 Gondold végig lépésről lépésre (Chain-of-Thought), majd adj egy pontszámot 0.0 és 1.0 között.
 0.0 = teljesen irreleváns, 1.0 = teljesen releváns.
@@ -74,12 +81,18 @@ Kérdés: {query}
 Szöveg: {context[:1000]}
 """
     result = ask_llm_json(prompt)
-    score = float(result.get("score", 0.5))
+    if result is None or "score" not in result:
+        return None
+    try:
+        score = float(result["score"])
+    except (TypeError, ValueError):
+        return None
     return round(max(0.0, min(1.0, score)), 2)
 
-def score_answer_relevance(query: str, answer: str) -> dict:
+def score_answer_relevance(query: str, answer: str):
     # answer relevance mérése chain-of-thought segítségével
     # az llm először végiggondolja hogy a válasz megválaszolja-e a kérdést, majd pontszámot ad
+    # visszatérés: float [0,1], vagy None, ha a bíró modell hibázott
     prompt = f"""Értékeld, hogy a megadott válasz mennyire pontosan és relevánsan válaszolja meg a feltett kérdést.
 Gondold végig lépésről lépésre (Chain-of-Thought), majd adj egy pontszámot 0.0 és 1.0 között.
 0.0 = egyáltalán nem válaszolja meg, 1.0 = tökéletesen megválaszolja.
@@ -92,7 +105,12 @@ Kérdés: {query}
 Válasz: {answer[:1000]}
 """
     result = ask_llm_json(prompt)
-    score = float(result.get("score", 0.5))
+    if result is None or "score" not in result:
+        return None
+    try:
+        score = float(result["score"])
+    except (TypeError, ValueError):
+        return None
     return round(max(0.0, min(1.0, score)), 2)
 
 def score_groundedness_nli(context: str, answer: str) -> dict:
@@ -121,9 +139,10 @@ def score_groundedness_nli(context: str, answer: str) -> dict:
     
     except Exception as e:
         print(f"NLI hiba: {e}")
-        return 0.5
+        return None
     
 def validate(query: str, context: str, answer: str) -> dict:
+    # a három pontszám bármelyike lehet None, ha az adott mérő hibázott
     return {
         "context_relevance": score_context_relevance(query, context),
         "groundedness": score_groundedness_nli(context, answer),

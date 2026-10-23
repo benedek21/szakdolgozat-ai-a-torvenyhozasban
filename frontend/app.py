@@ -7,9 +7,6 @@ import streamlit as st
 import datetime
 from rag import ask_structured
 
-# ---------------------------------------------------------------------------
-# Page config
-# ---------------------------------------------------------------------------
 st.set_page_config(
     page_title="Jog(A)I",
     page_icon="§",
@@ -17,12 +14,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ---------------------------------------------------------------------------
-# CSS: Montserrat + dark minimalist theme
-# taste-skill principles: no emoji, sharp corners (border-radius: 0),
-# Montserrat font, true dark (#0a0a0a), zinc/neutral palette, single
-# blue accent, generous whitespace, no gratuitous shadows or gradients.
-# ---------------------------------------------------------------------------
 st.markdown("""
 <style>
     /* ── Font ────────────────────────────────────────────────── */
@@ -36,11 +27,6 @@ st.markdown("""
         font-family: 'JetBrains Mono', monospace !important;
     }
 
-    /* ── LAYOUT FIX: a fő tartalmi oszlop és a chat-üzenet belső
-       blokkjai teljes szélességet kapjanak. A Streamlit 1.32 néhány
-       belső flex-gyereke min-width:auto miatt ~1 karakter szélesre
-       zsugorodhat (függőleges tördelés). Ezt block-elrendezéssel és
-       teljes szélességgel oldjuk fel, testid-független módon. */
     [data-testid="stAppViewContainer"] [data-testid="stMain"] .block-container,
     [data-testid="block-container"] {
         max-width: 46rem !important;
@@ -59,16 +45,14 @@ st.markdown("""
         display: block !important;
     }
 
-    /* ── Global resets ───────────────────────────────────────── */
     .stApp {
         background-color: #0a0a0a;
     }
-    /* Kill all border-radius globally – sharp / square aesthetic */
+
     *, *::before, *::after {
         border-radius: 0 !important;
     }
 
-    /* ── Header bar: hide Streamlit default ───────────────────── */
     header[data-testid="stHeader"] {
         background-color: #0a0a0a !important;
         border-bottom: 1px solid #1a1a1a;
@@ -77,7 +61,6 @@ st.markdown("""
         display: none !important;
     }
 
-    /* ── Sidebar ─────────────────────────────────────────────── */
     section[data-testid="stSidebar"] {
         background-color: #111111 !important;
         border-right: 1px solid #1f1f1f !important;
@@ -101,20 +84,17 @@ st.markdown("""
         border-color: #1f1f1f !important;
         margin: 1rem 0 !important;
     }
-    /* Sidebar toggle / select styling */
     section[data-testid="stSidebar"] .stSelectbox > div > div {
         background-color: #1a1a1a !important;
         border: 1px solid #262626 !important;
         color: #e5e5e5 !important;
     }
 
-    /* ── Chat area ───────────────────────────────────────────── */
     .stChatFloatingInputContainer {
         background-color: #0a0a0a !important;
         border-top: 1px solid #1a1a1a !important;
         padding-bottom: 1rem;
     }
-    /* Chat input box */
     .stChatInputContainer {
         background-color: #141414 !important;
         border: 1px solid #262626 !important;
@@ -128,12 +108,6 @@ st.markdown("""
         color: #525252 !important;
     }
 
-    /* ── Chat message bubbles ────────────────────────────────── */
-    /* FONTOS: itt NEM írjuk felül a Streamlit natív flex-elrendezését
-       (width / flex / max-width / margin / display) — a korábbi
-       felülírások ütköztek a beépített emotion-stílusokkal, és a
-       tartalmi oszlopot ~1 karakter szélesre préselték (függőleges
-       tördelés). Csak színezést és biztonságos szövegtördelést állítunk. */
     [data-testid="stChatMessage"] {
         background-color: transparent !important;
         border: none !important;
@@ -144,14 +118,12 @@ st.markdown("""
         word-break: normal !important;
         white-space: normal !important;
     }
-    /* Assistant messages */
     .stChatMessage p, .stChatMessage li {
         color: #d4d4d4 !important;
         font-size: 0.925rem;
         line-height: 1.7;
     }
 
-    /* ── Expander (sources) ──────────────────────────────────── */
     .streamlit-expanderHeader {
         background-color: #141414 !important;
         border: 1px solid #1f1f1f !important;
@@ -167,7 +139,6 @@ st.markdown("""
         border-top: none !important;
     }
 
-    /* ── Metrics (RAG Triad) ─────────────────────────────────── */
     [data-testid="stMetric"] {
         background-color: #141414 !important;
         border: 1px solid #1f1f1f !important;
@@ -186,7 +157,6 @@ st.markdown("""
         font-weight: 700 !important;
     }
 
-    /* ── Caption (stats bar) ─────────────────────────────────── */
     .stCaption, [data-testid="stCaption"] {
         color: #525252 !important;
         font-size: 0.72rem !important;
@@ -194,7 +164,6 @@ st.markdown("""
         letter-spacing: 0.02em;
     }
 
-    /* ── Buttons ─────────────────────────────────────────────── */
     .stButton > button {
         background-color: #141414 !important;
         border: 1px solid #262626 !important;
@@ -214,7 +183,6 @@ st.markdown("""
         transform: scale(0.98) !important;
     }
 
-    /* ── Quick-prompt buttons (welcome screen) ───────────────── */
     .quick-prompt-btn > button {
         background-color: #111111 !important;
         border: 1px solid #1f1f1f !important;
@@ -231,7 +199,6 @@ st.markdown("""
         color: #e5e5e5 !important;
     }
 
-    /* ── Source card ──────────────────────────────────────────── */
     .source-card {
         background-color: #111111;
         border: 1px solid #1f1f1f;
@@ -269,7 +236,6 @@ st.markdown("""
         padding-top: 0.5rem;
     }
 
-    /* ── Welcome hero ────────────────────────────────────────── */
     .welcome-container {
         max-width: 42rem;
         margin: 6rem auto 2rem auto;
@@ -305,7 +271,6 @@ st.markdown("""
         margin-bottom: 1.25rem;
     }
 
-    /* ── Scrollbar ────────────────────────────────────────────── */
     ::-webkit-scrollbar {
         width: 6px;
     }
@@ -319,7 +284,6 @@ st.markdown("""
         background: #404040;
     }
 
-    /* ── Info/Warning boxes ───────────────────────────────────── */
     .stAlert {
         background-color: #141414 !important;
         border: 1px solid #1f1f1f !important;
@@ -328,21 +292,18 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ---------------------------------------------------------------------------
-# Sidebar – clean controls, no emoji
-# ---------------------------------------------------------------------------
 with st.sidebar:
     st.markdown("### Beállítások")
 
     selected_search_mode = st.selectbox(
-        "KERESÉSI MÓD",
+        "Keresési mód",
         options=["rerank", "hybrid", "dense", "mmr"],
         index=0,
         help="A szemantikus keresés algoritmusának kiválasztása.",
     )
 
     retrieval_limit = st.slider(
-        "TALÁLATOK SZÁMA",
+        "Találatok száma",
         min_value=2,
         max_value=8,
         value=3,
@@ -350,7 +311,7 @@ with st.sidebar:
     )
 
     law_filter_option = st.selectbox(
-        "TÖRVÉNYSZŰRŐ",
+        "Törvényszűrő",
         options=["Automatikus", "Csak ÁFA", "Csak SZJA", "Mindkettő"],
         index=0,
         help="Automatikus: a rendszer a kérdésből próbálja kikövetkeztetni.",
@@ -382,13 +343,10 @@ with st.sidebar:
     st.markdown(
         '<p style="color:#404040; font-size:0.68rem; font-family:JetBrains Mono, monospace; '
         'letter-spacing:0.04em; margin-top:2rem; text-transform:uppercase;">'
-        'Jog(A)I v0.2 · Qwen-2.5-7b · E5-Large</p>',
+        'Jog(A)I v0.2 · Gemma3:4b · E5-Large</p>',
         unsafe_allow_html=True,
     )
 
-# ---------------------------------------------------------------------------
-# Helper: map law filter option to backend value
-# ---------------------------------------------------------------------------
 def _resolve_law_filter(option: str):
     return {
         "Automatikus": None,
@@ -398,9 +356,6 @@ def _resolve_law_filter(option: str):
     }.get(option)
 
 
-# ---------------------------------------------------------------------------
-# Helper: render a source card (HTML)
-# ---------------------------------------------------------------------------
 def render_source_card(src: dict, show_text: bool = False):
     score_html = ""
     if src.get("similarity") is not None:
@@ -408,7 +363,6 @@ def render_source_card(src: dict, show_text: bool = False):
 
     text_html = ""
     if show_text and src.get("chunk_text"):
-        # Truncate long texts for display
         text = src["chunk_text"]
         if len(text) > 400:
             text = text[:400] + "…"
@@ -426,19 +380,16 @@ def render_source_card(src: dict, show_text: bool = False):
     """, unsafe_allow_html=True)
 
 
-# ---------------------------------------------------------------------------
-# Helper: render RAG Triad metrics
-# ---------------------------------------------------------------------------
 def render_triad(triad: dict):
+    def fmt(v):
+        return "n.a." if v is None else f"{v:.2f}"
+
     cols = st.columns(3)
-    cols[0].metric("Context Relevance", f"{triad['context_relevance']:.2f}")
-    cols[1].metric("Groundedness", f"{triad['groundedness']:.2f}")
-    cols[2].metric("Answer Relevance", f"{triad['answer_relevance']:.2f}")
+    cols[0].metric("Context Relevance", fmt(triad['context_relevance']))
+    cols[1].metric("Groundedness", fmt(triad['groundedness']))
+    cols[2].metric("Answer Relevance", fmt(triad['answer_relevance']))
 
 
-# ---------------------------------------------------------------------------
-# Helper: render stats bar
-# ---------------------------------------------------------------------------
 def render_stats(stats: dict):
     st.caption(
         f"{stats['search_mode'].upper()} · "
@@ -448,15 +399,9 @@ def render_stats(stats: dict):
     )
 
 
-# ---------------------------------------------------------------------------
-# Session state
-# ---------------------------------------------------------------------------
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# ---------------------------------------------------------------------------
-# Welcome screen (when no messages yet)
-# ---------------------------------------------------------------------------
 QUICK_PROMPTS = [
     "Mekkora az alanyi adómentesség felső értékhatára az ÁFA törvény szerint?",
     "Milyen feltételekkel vehető igénybe a 25 év alatti fiatalok SZJA kedvezménye?",
@@ -476,7 +421,6 @@ if not st.session_state.messages:
     </div>
     """, unsafe_allow_html=True)
 
-    # Quick-prompt buttons in a 2-column grid
     col1, col2 = st.columns(2)
     for i, prompt_text in enumerate(QUICK_PROMPTS):
         target_col = col1 if i % 2 == 0 else col2
@@ -485,9 +429,7 @@ if not st.session_state.messages:
                 st.session_state.messages.append({"role": "user", "content": prompt_text})
                 st.rerun()
 
-# ---------------------------------------------------------------------------
-# Helper: generate an assistant response for a user query and render it live
-# ---------------------------------------------------------------------------
+
 def generate_response(prompt: str) -> dict:
     with st.spinner(""):
         law_filter_val = _resolve_law_filter(law_filter_option)
@@ -527,9 +469,6 @@ def generate_response(prompt: str) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Render chat history
-# ---------------------------------------------------------------------------
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
@@ -549,13 +488,6 @@ for msg in st.session_state.messages:
             if show_stats and msg.get("stats"):
                 render_stats(msg["stats"])
 
-# ---------------------------------------------------------------------------
-# Pending answer: ha az utolsó üzenet user-től jött és még nincs rá válasz
-# (mintakérdés-gomb VAGY chat-input), akkor most generálunk rá választ.
-# EZ AZ EGYETLEN generálási út — így nincs versenyhelyzet a chat_input és a
-# pending ág között (korábbi tünet: első kérdésre nincs találat, másodikra
-# már igen). A chat_input csak hozzáadja a user-üzenetet és rerunol.
-# ---------------------------------------------------------------------------
 if (
     st.session_state.messages
     and st.session_state.messages[-1]["role"] == "user"
@@ -565,10 +497,7 @@ if (
         assistant_msg = generate_response(last_prompt)
     st.session_state.messages.append(assistant_msg)
 
-# ---------------------------------------------------------------------------
-# Chat input — csak rögzíti a kérdést és rerunol; a választ a fenti
-# pending-ág generálja a következő futásban (egységes út).
-# ---------------------------------------------------------------------------
+
 if prompt := st.chat_input("Kérdezzen a jogszabályokról..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     st.rerun()

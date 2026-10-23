@@ -295,7 +295,7 @@ def process_pdfs(only_pending=True):
                 print(f"    {len(sections)} szakasz (utolsó: {last})")
 
             except Exception as e:
-                print(f"    HIBA ({rel_path}): {e}")
+                print(f"    Hiba ({rel_path}): {e}")
                 failed.append((rel_path, str(e)))
                 conn.rollback()
 

@@ -1,5 +1,5 @@
 """
-parquet_manager.py – Denormalizált Parquet export / import / in-memory betöltés
+parquet_manager.py – Parquet export / import / in-memory betöltés
 ================================================================================
 
 Egyetlen tömörített Parquet fájlba menti a teljes vektorizált korpuszt
@@ -13,7 +13,7 @@ Használat (lokálisan, .env-ből olvassa a DB elérést):
     python database/parquet_manager.py import --file data/snapshots/corpus_20260929.parquet
     python database/parquet_manager.py info
 
-Python API (in-memory RAG fallback):
+Python API:
     from database.parquet_manager import load_in_memory
     df, embeddings = load_in_memory()  # df: DataFrame, embeddings: np.ndarray (N x 1024)
 """
@@ -83,11 +83,7 @@ EXPORT_QUERY = """
 """
 
 
-# ---------------------------------------------------------------------------
-# EXPORT
-# ---------------------------------------------------------------------------
 def export_to_parquet(output_path: Path = None) -> Path:
-    """A teljes vektorizált korpuszt egyetlen denormalizált Parquet fájlba menti."""
     if output_path is None:
         SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -167,14 +163,9 @@ def export_to_parquet(output_path: Path = None) -> Path:
 
     return output_path
 
-
-# ---------------------------------------------------------------------------
-# IMPORT TO DB
-# ---------------------------------------------------------------------------
 def import_to_db(input_path: Path):
-    """Parquet fájlból visszatölti a normalizált PostgreSQL táblákat."""
     if not input_path.exists():
-        print(f"HIBA: A fájl nem található: {input_path}")
+        print(f"Hiba: A fájl nem található: {input_path}")
         sys.exit(1)
 
     print(f"Parquet beolvasása: {input_path}")
@@ -191,7 +182,7 @@ def import_to_db(input_path: Path):
         cursor.execute(schema_path.read_text(encoding="utf-8"))
         conn.commit()
 
-    # Meglévő adatok törlése (fordított FK sorrend)
+    # Meglévő adatok törlése
     print("  Meglévő adatok törlése...")
     for table in ["document_chunks", "section_changes", "law_sections", "law_versions", "laws"]:
         cursor.execute(f"TRUNCATE TABLE {table} CASCADE")
@@ -211,10 +202,6 @@ def import_to_db(input_path: Path):
     # 2. law_versions tábla
     versions_df = df[["version_id", "law_id", "valid_from", "source_pdf_path"]].drop_duplicates()
     print(f"  law_versions: {len(versions_df)} sor beszúrása...")
-    # A Parquet export csak vektorizált chunkokat tartalmaz (dc.embedding IS NOT NULL),
-    # tehát minden visszatöltött verzió már végigment a teljes pipeline-on
-    # (parser -> chunker -> embedder). Ezért 'processed' státusszal töltjük vissza,
-    # nem 'extracted'-ként — így a chunker.py nem futna újra a már chunkolt szakaszokon.
     for _, row in versions_df.iterrows():
         cursor.execute("""
             INSERT INTO law_versions (id, law_id, valid_from, source_pdf_path, processing_status)
@@ -237,7 +224,7 @@ def import_to_db(input_path: Path):
               int(row.page_number) if pd.notna(row.page_number) else None))
     conn.commit()
 
-    # 4. document_chunks tábla (embeddingekkel)
+    # 4. document_chunks tábla
     print(f"  document_chunks: {len(df)} sor beszúrása (embeddingekkel)...")
     batch_size = 100
     for i in range(0, len(df), batch_size):
@@ -291,24 +278,7 @@ def import_to_db(input_path: Path):
     print(f"\nImport kész. Az adatbázis használatra kész.")
 
 
-# ---------------------------------------------------------------------------
-# IN-MEMORY BETÖLTÉS (PostgreSQL nélküli RAG fallback)
-# ---------------------------------------------------------------------------
 def load_in_memory(parquet_path: Path = None):
-    """
-    Betölti a Parquet fájlt memóriába.
-
-    Returns:
-        df:         pd.DataFrame – a teljes denormalizált tábla (embedding nélkül)
-        embeddings: np.ndarray   – (N, 1024) float32 mátrix, normalizálva
-
-    Használat a RAG-ban:
-        df, embeddings = load_in_memory()
-        query_emb = model.encode("query: ...", normalize_embeddings=True)
-        similarities = embeddings @ query_emb  # cosine sim (mert normalizált)
-        top_k_idx = np.argsort(similarities)[::-1][:3]
-        results = df.iloc[top_k_idx]
-    """
     if parquet_path is None:
         parquet_path = _find_latest_snapshot()
     if parquet_path is None:
@@ -320,12 +290,10 @@ def load_in_memory(parquet_path: Path = None):
     print(f"Parquet betöltése memóriába: {parquet_path}")
     df = pd.read_parquet(parquet_path)
 
-    # Embedding oszlop → numpy mátrix
     emb_list = df["embedding"].tolist()
     embeddings = np.array(emb_list, dtype=np.float32)
     print(f"  {len(df)} chunk, embedding shape: {embeddings.shape}")
 
-    # Az embedding oszlopot kiszedhetjük a DataFrame-ből (memóriatakarékosság)
     df_without_emb = df.drop(columns=["embedding"])
 
     return df_without_emb, embeddings
@@ -334,22 +302,7 @@ def load_in_memory(parquet_path: Path = None):
 def search_in_memory(query_embedding: np.ndarray, df: pd.DataFrame,
                      embeddings: np.ndarray, law_filter: str = None,
                      target_date=None, limit: int = 3):
-    """
-    Cosine similarity alapú keresés a memóriában tárolt korpuszban.
 
-    Args:
-        query_embedding: (1024,) normalizált query vektor
-        df:              a load_in_memory()-ból kapott DataFrame
-        embeddings:      (N, 1024) normalizált embedding mátrix
-        law_filter:      "AFA" / "SZJA" / None
-        target_date:     date objektum, pont-időbeli szűréshez
-        limit:           top-k találat
-
-    Returns:
-        Lista tuple-ökből: (short_name, valid_from, valid_to, section_number,
-                            chunk_text, similarity)
-        – ugyanolyan formátumban, mint a PostgreSQL keresés eredménye.
-    """
     import datetime
 
     if target_date is None:
@@ -369,7 +322,7 @@ def search_in_memory(query_embedding: np.ndarray, df: pd.DataFrame,
     if len(filtered_indices) == 0:
         return []
 
-    # Cosine similarity (az embeddingek már normalizáltak)
+    # Cosine similarity
     filtered_embeddings = embeddings[filtered_indices]
     similarities = filtered_embeddings @ query_embedding
 
@@ -399,9 +352,6 @@ def search_in_memory(query_embedding: np.ndarray, df: pd.DataFrame,
     return results
 
 
-# ---------------------------------------------------------------------------
-# SEGÉDFÜGGVÉNYEK
-# ---------------------------------------------------------------------------
 def _find_latest_snapshot() -> Path | None:
     if not SNAPSHOT_DIR.exists():
         return None
@@ -410,7 +360,6 @@ def _find_latest_snapshot() -> Path | None:
 
 
 def show_info(parquet_path: Path = None):
-    """Kiírja a Parquet fájl metaadatait és statisztikáit."""
     if parquet_path is None:
         parquet_path = _find_latest_snapshot()
     if parquet_path is None:
@@ -449,10 +398,6 @@ def show_info(parquet_path: Path = None):
     for topic, count in df["topic"].value_counts().items():
         print(f"    {topic}: {count} chunk")
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 def main():
     if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
         try:
