@@ -5,7 +5,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'embedde
 
 import streamlit as st
 import datetime
-from rag import ask_structured
+from rag import ask_structured, ask_structured_stream
 
 st.set_page_config(
     page_title="Jog(A)I",
@@ -385,9 +385,18 @@ def render_triad(triad: dict):
         return "n.a." if v is None else f"{v:.2f}"
 
     cols = st.columns(3)
-    cols[0].metric("Context Relevance", fmt(triad['context_relevance']))
-    cols[1].metric("Groundedness", fmt(triad['groundedness']))
-    cols[2].metric("Answer Relevance", fmt(triad['answer_relevance']))
+    cols[0].metric(
+        "Context Relevance", fmt(triad['context_relevance']),
+        help="Mennyire releváns a visszakeresett jogszabályszöveg a kérdéshez (0–1).",
+    )
+    cols[1].metric(
+        "Groundedness", fmt(triad['groundedness']),
+        help="Mennyire következik a válasz a forrásszövegekből — a hallucináció ellentéte (0–1).",
+    )
+    cols[2].metric(
+        "Answer Relevance", fmt(triad['answer_relevance']),
+        help="Mennyire válaszolja meg a generált szöveg a feltett kérdést (0–1).",
+    )
 
 
 def render_stats(stats: dict):
@@ -431,23 +440,49 @@ if not st.session_state.messages:
 
 
 def generate_response(prompt: str) -> dict:
+    law_filter_val = _resolve_law_filter(law_filter_option)
+    stream = ask_structured_stream(
+        query=prompt,
+        target_date=search_date if historical_search else None,
+        run_validation=show_triad,
+        search_mode=selected_search_mode,
+        limit=retrieval_limit,
+        law_filter_override=law_filter_val if law_filter_val != "" else None,
+    )
+
+    first = None
     with st.spinner(""):
-        law_filter_val = _resolve_law_filter(law_filter_option)
-        result = ask_structured(
-            query=prompt,
-            target_date=search_date if historical_search else None,
-            run_validation=show_triad,
-            search_mode=selected_search_mode,
-            limit=retrieval_limit,
-            law_filter_override=law_filter_val if law_filter_val != "" else None,
-        )
+        for item in stream:
+            if item["type"] in ("sources", "done"):
+                first = item
+                break
 
-    answer = result["answer"]
-    sources = result["sources"]
-    triad = result["triad"]
-    stats = result["stats"]
+    if first is None or first["type"] == "done":
+        answer = first["answer"] if first else ""
+        st.markdown(answer)
+        return {
+            "role": "assistant",
+            "content": answer,
+            "sources": first.get("sources") if first else [],
+            "triad": first.get("triad") if first else None,
+            "stats": first.get("stats") if first else None,
+        }
 
-    st.markdown(answer)
+    sources = first["sources"]
+    captured = {}
+
+    def token_stream():
+        for item in stream:
+            if item["type"] == "token":
+                yield item["text"]
+            elif item["type"] == "done":
+                captured["done"] = item
+
+    answer = st.write_stream(token_stream())
+
+    done = captured.get("done", {})
+    triad = done.get("triad")
+    stats = done.get("stats")
 
     if sources:
         with st.expander("Hivatkozott jogszabályok", expanded=False):

@@ -14,17 +14,14 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
 # EMBEDDING_MODEL = "BAAI/bge-m3"
 RERANK_MODEL    = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-# LLM_MODEL       = "qwen2.5:7b"
-# LLM_MODEL     = "llama3.2:3b"
-# LLM_MODEL     = "qwen2.5:3b"
 LLM_MODEL     = "gemma3:4b"
 
 RETRIEVAL_LIMIT = 3
 SEARCH_MODE     = "rerank"  # "dense" / "hybrid" / "rerank" / "mmr"
 SHOW_VALIDATION = True      # False esetén csak a válasz jelenik meg
+MIN_SIMILARITY  = 0.78      # küszöb-gárda: ez alatt nem generálunk (determinisztikus "nem tudom")
 
 # lazy loading: a modellek csak az első híváskor töltődnek be
-# így nem töltődnek be újra minden kérdésnél
 _embedding_model = None
 _reranker_model = None
 
@@ -161,7 +158,6 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     return cursor.fetchall()
 
 def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
-    # Itt a nevesített paraméterátadás garantálja, hogy a limit és a target_date a helyére kerüljön
     candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 3, target_date=target_date)
     if not candidates:
         return []
@@ -172,7 +168,6 @@ def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     return [(*row, score) for score, row in ranked[:limit]]
 
 def search_mmr(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, lambda_param=0.7, target_date=None):
-    # Itt is nevesített paraméterátadást alkalmazunk
     candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 4, target_date=target_date)
     if not candidates:
         return []
@@ -236,9 +231,15 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
         cursor.close()
         conn.close()
         return {"answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.", "sources": [], "stats": None, "triad": None}
-        
+
+    best_sim = max((float(r[5]) for r in results if len(r) > 5 and r[5] is not None), default=None)
+    if best_sim is None or best_sim < MIN_SIMILARITY:
+        cursor.close()
+        conn.close()
+        return {"answer": "A megadott forrásokban nem találtam választ.", "sources": [], "stats": None, "triad": None}
+
     context = build_context(results)
-    
+
     sources = []
     seen_sources = set()
     for row in results:
@@ -258,32 +259,121 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
                 "chunk_text": chunk_text,
                 "similarity": round(similarity, 3) if similarity is not None else None
             })
-            
+
+    cursor.close()
+    conn.close()
+
     gen_start = time.time()
     answer = generate(query, context)
     gen_time = time.time() - gen_start
-    
+
     triad_scores = None
     if run_validation:
         from validator import validate
         triad_scores = validate(query, context, answer)
-        
+
     stats = {
         "search_time": search_time,
         "chunks_processed": len(results),
         "generation_time": gen_time,
         "search_mode": search_mode
     }
-    
-    cursor.close()
-    conn.close()
-    
+
     return {
         "answer": answer,
         "sources": sources,
         "stats": stats,
         "triad": triad_scores
     }
+
+def ask_structured_stream(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
+    import time, datetime
+    start_time = time.time()
+
+    if target_date is None:
+        target_date = datetime.date.today()
+
+    law_filter = law_filter_override if law_filter_override is not None else detect_law_filter(query)
+    model = get_embedding_model()
+    query_embedding = model.encode(f"query: {query}", normalize_embeddings=True).tolist()
+
+    conn = psycopg2.connect(DB_URL)
+    cursor = conn.cursor()
+
+    search_start = time.time()
+    results = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
+    search_time = (time.time() - search_start) * 1000
+
+    if not results:
+        cursor.close()
+        conn.close()
+        yield {"type": "done", "answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.",
+               "sources": [], "stats": None, "triad": None,
+               "generation_time": 0.0, "ttft": None}
+        return
+
+    best_sim = max((float(r[5]) for r in results if len(r) > 5 and r[5] is not None), default=None)
+    if best_sim is None or best_sim < MIN_SIMILARITY:
+        cursor.close()
+        conn.close()
+        yield {"type": "done", "answer": "A megadott forrásokban nem találtam választ.",
+               "sources": [], "stats": None, "triad": None,
+               "generation_time": 0.0, "ttft": None}
+        return
+
+    context = build_context(results)
+
+    sources = []
+    seen_sources = set()
+    for row in results:
+        short_name, valid_from, valid_to, section_number = row[0], row[1], row[2], row[3]
+        chunk_text = row[4]
+        similarity = float(row[5]) if len(row) > 5 and row[5] is not None else None
+        identifier = (short_name, section_number, valid_from)
+        if identifier not in seen_sources:
+            seen_sources.add(identifier)
+            valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
+            sources.append({
+                "law_name": short_name,
+                "paragraph": section_number,
+                "valid_from": valid_from.strftime("%Y.%m.%d"),
+                "valid_to": valid_to_str,
+                "year": valid_from.year,
+                "chunk_text": chunk_text,
+                "similarity": round(similarity, 3) if similarity is not None else None
+            })
+
+    stats = {
+        "search_time": search_time,
+        "chunks_processed": len(results),
+        "search_mode": search_mode
+    }
+
+    cursor.close()
+    conn.close()
+
+    yield {"type": "sources", "sources": sources, "stats": stats}
+
+    gen_start = time.time()
+    ttft = None
+    answer_parts = []
+    for chunk in generate_stream(query, context):
+        if ttft is None:
+            ttft = time.time() - gen_start
+        answer_parts.append(chunk)
+        yield {"type": "token", "text": chunk}
+
+    answer = "".join(answer_parts).strip()
+    gen_time = time.time() - gen_start
+    stats["generation_time"] = gen_time
+
+    triad_scores = None
+    if run_validation:
+        from validator import validate
+        triad_scores = validate(query, context, answer)
+
+    yield {"type": "done", "answer": answer, "sources": sources, "stats": stats,
+           "triad": triad_scores, "generation_time": gen_time, "ttft": ttft}
 
 def build_context(results):
     context_parts = []
@@ -294,21 +384,8 @@ def build_context(results):
         )
     return "\n\n".join(context_parts)
 
-def generate(query, context):
-#    prompt = f"""Te egy magyar adójogi asszisztens vagy.
-#    SZIGORÚ SZABÁLY: Kizárólag a FORRÁSSZÖVEGEK szakaszban szereplő szöveg alapján válaszolj. 
-#    Ha a válasz nem szerepel a forrásban, írd: "A megadott forrásokban nem találtam választ."
-#    NE használj saját tudást. NE hallucináld a választ. NE írj felsorolást, folyó szöveggel válaszolj.
-#    UTASÍTÁS A RÉSZLETEZÉSRE: Válaszodat alaposan és részletesen fejtsd ki. Térj ki a kontextusban szereplő minden releváns feltételre, kivételre és jogszabályi hivatkozásra.
-#
-#FORRÁSSZÖVEGEK:
-#{context}
-#
-#KÉRDÉS: {query}
-#
-# VÁLASZ:"""
-
-    prompt = f"""FORRÁSSZÖVEGEK:
+def _build_prompt(query, context):
+    return f"""FORRÁSSZÖVEGEK:
 {context}
 
 Te egy magyar adójogi asszisztens vagy. A fenti forrásszövegek alapján válaszolj a kérdésre,
@@ -318,6 +395,12 @@ releváns feltételre, kivételre és jogszabályi hivatkozásra.
 KÉRDÉS: {query}
 
 VÁLASZ:"""
+
+_GEN_OPTIONS = {"temperature": 0.1, "num_predict": 1024, "num_ctx": 8192}
+
+def generate(query, context):
+
+    prompt = _build_prompt(query, context)
     try:
         response = requests.post(
             f"{OLLAMA_HOST}/api/generate",
@@ -325,7 +408,7 @@ VÁLASZ:"""
                 "model": LLM_MODEL,
                 "prompt": prompt,
                 "stream": False,
-                "options": {"temperature": 0.1, "num_predict": 1024, "num_ctx": 8192}
+                "options": _GEN_OPTIONS
             },
             timeout=200
         )
@@ -335,6 +418,37 @@ VÁLASZ:"""
         return f"Hiba: Nem sikerült csatlakozni az Ollama-hoz ({OLLAMA_HOST}). Ellenőrizd hogy fut-e az Ollama."
     except Exception as e:
         return f"Hiba: {e}"
+
+def generate_stream(query, context):
+
+    prompt = _build_prompt(query, context)
+    try:
+        import json as _json
+        with requests.post(
+            f"{OLLAMA_HOST}/api/generate",
+            json={
+                "model": LLM_MODEL,
+                "prompt": prompt,
+                "stream": True,
+                "options": _GEN_OPTIONS
+            },
+            stream=True,
+            timeout=200
+        ) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line:
+                    continue
+                data = _json.loads(line)
+                chunk = data.get("response", "")
+                if chunk:
+                    yield chunk
+                if data.get("done"):
+                    break
+    except requests.exceptions.ConnectionError:
+        yield f"Hiba: Nem sikerült csatlakozni az Ollama-hoz ({OLLAMA_HOST}). Ellenőrizd hogy fut-e az Ollama."
+    except Exception as e:
+        yield f"Hiba: {e}"
 
 def ask(query):
     print(f"\n{'=' * 60}")
@@ -353,7 +467,6 @@ def ask(query):
 
     conn = psycopg2.connect(DB_URL)
     cursor = conn.cursor()
-    ### results = retrieve(cursor, query_embedding, query, law_filter)
     results = retrieve(cursor, query_embedding, query, law_filter, search_mode=SEARCH_MODE)
 
     if not results:
