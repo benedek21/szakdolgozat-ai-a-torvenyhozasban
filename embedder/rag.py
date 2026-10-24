@@ -17,9 +17,17 @@ RERANK_MODEL    = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 LLM_MODEL     = "gemma3:4b"
 
 RETRIEVAL_LIMIT = 3
-SEARCH_MODE     = "rerank"  # "dense" / "hybrid" / "rerank" / "mmr"
+SEARCH_MODE     = "graphrag"  # "dense" / "hybrid" / "rerank" / "mmr" / "graphrag"
 SHOW_VALIDATION = True      # False esetén csak a válasz jelenik meg
 MIN_SIMILARITY  = 0.78      # küszöb-gárda: ez alatt nem generálunk (determinisztikus "nem tudom")
+
+# GRAPHRAG paraméterek
+GRAPH_HOPS = 1
+GRAPH_MAX_NEIGHBOURS = 8
+# Mért plafon: 8192 ablak - 136 token utasítás - 1024 válasz-tartalék = 7032 token,
+# magyar jogi szövegen 2,519 kar/token (gemma3) = 17 715 kar; ebből a build_context
+# keretezése 59,8 kar/sor x 11 forrás = 657 kar. Marad a chunk-szövegre:
+CONTEXT_CHAR_BUDGET = 16800
 
 # lazy loading: a modellek csak az első híváskor töltődnek be
 _embedding_model = None
@@ -195,17 +203,44 @@ def search_mmr(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT,
 
     return [candidates[i] for i in selected_indices]
 
-def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode="rerank"):
+def search_graphrag(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    import graph_rag
+
+    seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+
+    if not seeds:
+        return [], {"used": False, "fallback_rerank": False, "reason": "nincs seed"}
+
+    seed_chars = sum(len(r[4]) for r in seeds)
+    maps = graph_rag._law_maps(cursor)
+    seed_nodes = graph_rag.resolve_seed_nodes(cursor, seeds, maps=maps)
+    neighbours, gstats = graph_rag.expand_neighbours(cursor, seed_nodes, target_date=target_date, hops=GRAPH_HOPS, max_neighbours=GRAPH_MAX_NEIGHBOURS, maps=maps)
+
+    gstats["seed_chars"] = seed_chars
+    if not neighbours:
+        gstats.update({"used": False, "fallback_rerank": True})
+        return seeds, gstats
+
+    remainder = max(0, CONTEXT_CHAR_BUDGET - seed_chars)
+    rows, bstats = graph_rag.fetch_neighbour_texts(cursor, neighbours, target_date=target_date, char_budget=remainder)
+    gstats.update(bstats)
+    gstats.update({"used": bool(rows), "fallback_rerank": not rows})
+
+    return seeds + rows, gstats
+
+def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode=SEARCH_MODE):
     if search_mode == "dense":
-        return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date)
+        return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date), None
     elif search_mode == "hybrid":
-        return search_hybrid(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+        return search_hybrid(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date), None
     elif search_mode == "rerank":
-        return search_rerank(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+        return search_rerank(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date), None
     elif search_mode == "mmr":
-        return search_mmr(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+        return search_mmr(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date), None
+    elif search_mode == "graphrag":
+        return search_graphrag(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
     else:
-        return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date)
+        return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date), None
 
 def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
     import time, datetime
@@ -223,7 +258,7 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
     
     search_start = time.time()
     
-    results = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
+    results, graph_stats = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
     
     search_time = (time.time() - search_start) * 1000
     
@@ -276,7 +311,8 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
         "search_time": search_time,
         "chunks_processed": len(results),
         "generation_time": gen_time,
-        "search_mode": search_mode
+        "search_mode": search_mode,
+        "graph": graph_stats
     }
 
     return {
@@ -301,7 +337,7 @@ def ask_structured_stream(query, target_date=None, run_validation=False, search_
     cursor = conn.cursor()
 
     search_start = time.time()
-    results = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
+    results, graph_stats = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
     search_time = (time.time() - search_start) * 1000
 
     if not results:
@@ -346,7 +382,8 @@ def ask_structured_stream(query, target_date=None, run_validation=False, search_
     stats = {
         "search_time": search_time,
         "chunks_processed": len(results),
-        "search_mode": search_mode
+        "search_mode": search_mode,
+        "graph": graph_stats
     }
 
     cursor.close()
@@ -467,7 +504,7 @@ def ask(query):
 
     conn = psycopg2.connect(DB_URL)
     cursor = conn.cursor()
-    results = retrieve(cursor, query_embedding, query, law_filter, search_mode=SEARCH_MODE)
+    results, graph_stats = retrieve(cursor, query_embedding, query, law_filter, search_mode=SEARCH_MODE)
 
     if not results:
         print("Nem találtam releváns szakaszt az adatbázisban.")
@@ -486,7 +523,12 @@ def ask(query):
         if identifier not in seen_sources:
             seen_sources.add(identifier)
             valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
-            print(f"  {float(similarity):.3f} | {short_name} — {section_number} ({valid_from.strftime('%Y.%m.%d')} - {valid_to_str})")
+            # a gráfból behúzott szomszédoknak nincs koszinusz-hasonlósága (similarity=None)
+            sim_str = f"{float(similarity):.3f}" if similarity is not None else "  gráf"
+            print(f"  {sim_str} | {short_name} — {section_number} ({valid_from.strftime('%Y.%m.%d')} - {valid_to_str})")
+
+    if graph_stats:
+        print(f"\nGráf: {graph_stats}")
 
     print("\nVálasz generálása...")
     answer = generate(query, context)

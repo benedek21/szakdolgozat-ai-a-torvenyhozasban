@@ -297,7 +297,7 @@ with st.sidebar:
 
     selected_search_mode = st.selectbox(
         "Keresési mód",
-        options=["rerank", "hybrid", "dense", "mmr"],
+        options=["graphrag", "rerank", "hybrid", "dense", "mmr"],
         index=0,
         help="A szemantikus keresés algoritmusának kiválasztása.",
     )
@@ -406,6 +406,19 @@ def render_stats(stats: dict):
         f"generálás {stats['generation_time']:.1f}s · "
         f"{stats['chunks_processed']} chunk"
     )
+
+    g = stats.get("graph")
+    if g:
+        if g.get("fallback_rerank"):
+            st.caption("Gráf: nincs behúzható szomszéd, visszaváltás rerankra")
+        elif g.get("used"):
+            st.caption(
+                f"Gráf: {g.get('seed_count')} seed · "
+                f"{g.get('neighbours_kept')} szomszéd ({g.get('neighbours_found')} találatból) · "
+                f"{g.get('edges_scanned')} él · "
+                f"{g.get('chars_used')}/{g.get('char_budget')} karakter · "
+                f"{g.get('ranking')}"
+            )
 
 
 if "messages" not in st.session_state:
