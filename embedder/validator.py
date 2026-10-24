@@ -50,10 +50,13 @@ def ask_llm_json(prompt: str):
                     "temperature": 0.0,
                     "seed": 42,
                     "top_k": 1,
-                    "num_predict": 512
+                    "num_predict": 512,
+                    "num_ctx": 8192
                 }
             },
-            timeout=120
+            # 300s: a J1 óta a bíró a teljes graphrag-kontextust kapja (~16k kar),
+            # amit a qwen2.5:7b lassabban olvas be, mint a korábbi 1000 karaktert
+            timeout=300
         )
         response.raise_for_status()
         result_text = response.json().get("response", "{}").strip()
@@ -78,7 +81,7 @@ A válaszod SZIGORÚAN egy JSON objektum legyen, a következő kulcsokkal:
  
 Kérdés: {query}
  
-Szöveg: {context[:1000]}
+Szöveg: {context}
 """
     result = ask_llm_json(prompt)
     if result is None or "score" not in result:
@@ -102,7 +105,7 @@ A válaszod SZIGORÚAN egy JSON objektum legyen, a következő kulcsokkal:
  
 Kérdés: {query}
  
-Válasz: {answer[:1000]}
+Válasz: {answer[:4000]}
 """
     result = ask_llm_json(prompt)
     if result is None or "score" not in result:
@@ -120,7 +123,9 @@ def score_groundedness_nli(context: str, answer: str) -> dict:
     try:
         nli = get_nli_pipeline()
         candidate_labels = ["entailment", "neutral", "contradiction"]
-        sequence = f"{context[:1500]} [SEP] {answer[:500]}"
+        # az mDeBERTa 512 token hard limitje miatt a teljes graphrag-kontextus (~16800 kar)
+        # nem fér be: a tokenizer levágja. 2500 kar a seedet + az első szomszédot fedi
+        sequence = f"{context[:2500]} [SEP] {answer[:500]}"
 
         result = nli(sequence, candidate_labels= candidate_labels)
 
