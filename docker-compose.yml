@@ -1,7 +1,7 @@
 services:
   ollama:
     image: ollama/ollama:latest
-    container_name: onlab_ollama
+    container_name: szakdoga_ollama
     restart: unless-stopped
     volumes:
       - E:/Ollama:/root/.ollama   # E:\Ollama megosztása a Dockerrel, duplikáció nélkül
@@ -17,7 +17,7 @@ services:
 
   db:
     image: pgvector/pgvector:pg15
-    container_name: onlab_db
+    container_name: szakdoga_db
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -32,7 +32,7 @@ services:
 
   scraper:
     build: ./scraper
-    container_name: onlab_scraper
+    container_name: szakdoga_scraper
     volumes:
       - ./data:/app/data
       - ./scraper:/app
@@ -43,7 +43,7 @@ services:
 
   embedder:
     build: ./embedder
-    container_name: onlab_embedder
+    container_name: szakdoga_embedder
     volumes:
       - ./embedder:/app
       - ./model_cache:/root/.cache/huggingface   # modell cache, hogy ne töltse le újra minden indításkor
@@ -64,7 +64,7 @@ services:
 
   jupyter:
     build: ./scraper
-    container_name: onlab_jupyter
+    container_name: szakdoga_jupyter
     volumes:
       - ./notebooks:/app/notebooks
       - ./data:/app/data
@@ -80,7 +80,7 @@ services:
 
   pgadmin:
       image: dpage/pgadmin4:latest
-      container_name: onlab_pgadmin
+      container_name: szakdoga_pgadmin
       restart: always
       environment:
         PGADMIN_DEFAULT_EMAIL: admin@onlab.hu
@@ -92,7 +92,7 @@ services:
 
   frontend:
     build: ./frontend
-    container_name: onlab_frontend
+    container_name: szakdoga_frontend
     restart: unless-stopped
     volumes:
       - ./frontend:/app
@@ -113,4 +113,4 @@ services:
           devices:
             - driver: nvidia
               count: 1
-              capabilities: [gpu]
+              capabilities: [gpu]
