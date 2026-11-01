@@ -46,12 +46,12 @@ docker-compose up -d
 ```
 2. Húzd be a szükséges modelleket **a konténerbe** (egyszeri lépés, a volume megőrzi):
 ```bash
-docker exec onlab_ollama ollama pull qwen2.5:7b    # RAG generáláshoz
-docker exec onlab_ollama ollama pull llama3.2:3b   # RAG Triad validációhoz
+docker exec szakdoga_ollama ollama pull qwen2.5:7b    # RAG generáláshoz
+docker exec szakdoga_ollama ollama pull llama3.2:3b   # RAG Triad validációhoz
 ```
 3. Ellenőrizd, hogy megvannak-e:
 ```bash
-docker exec onlab_ollama ollama list
+docker exec szakdoga_ollama ollama list
 ```
  
 A szolgáltatások az `OLLAMA_HOST=http://ollama:11434` környezeti változón keresztül

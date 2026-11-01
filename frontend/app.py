@@ -306,7 +306,7 @@ with st.sidebar:
         "Találatok száma",
         min_value=2,
         max_value=8,
-        value=3,
+        value=5,
         help="Hány jogszabályi szakaszt használjon a rendszer kontextusként.",
     )
 
@@ -325,6 +325,8 @@ with st.sidebar:
         search_date = st.date_input(
             "Hatályossági dátum",
             datetime.date.today(),
+            min_value=datetime.date(2010, 1, 1),
+            max_value=datetime.date(2030, 12, 31)
         )
         st.info(f"Keresés: {search_date} állapot szerint")
 
