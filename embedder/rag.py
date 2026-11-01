@@ -16,7 +16,8 @@ EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
 RERANK_MODEL    = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 LLM_MODEL     = "gemma3:4b"
 
-RETRIEVAL_LIMIT = 3
+RETRIEVAL_LIMIT = 5
+IVFFLAT_PROBES = 100
 SEARCH_MODE     = "graphrag"  # "dense" / "hybrid" / "rerank" / "mmr" / "graphrag"
 SHOW_VALIDATION = True      # False esetén csak a válasz jelenik meg
 MIN_SIMILARITY  = 0.78      # küszöb-gárda: ez alatt nem generálunk (determinisztikus "nem tudom")
@@ -24,9 +25,6 @@ MIN_SIMILARITY  = 0.78      # küszöb-gárda: ez alatt nem generálunk (determi
 # GRAPHRAG paraméterek
 GRAPH_HOPS = 1
 GRAPH_MAX_NEIGHBOURS = 8
-# Mért plafon: 8192 ablak - 136 token utasítás - 1024 válasz-tartalék = 7032 token,
-# magyar jogi szövegen 2,519 kar/token (gemma3) = 17 715 kar; ebből a build_context
-# keretezése 59,8 kar/sor x 11 forrás = 657 kar. Marad a chunk-szövegre:
 CONTEXT_CHAR_BUDGET = 16800
 
 # lazy loading: a modellek csak az első híváskor töltődnek be
@@ -63,11 +61,17 @@ def detect_law_filter(query: str):
         return "SZJA"
     return None
 
+def _set_ivfflat_probes(cursor):
+    cursor.execute("SELECT '[1]'::vector;")
+    cursor.execute(f"SET ivfflat.probes = {int(IVFFLAT_PROBES)};")
+
 def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
     import datetime
     if target_date is None:
         target_date = datetime.date.today()
-        
+
+    _set_ivfflat_probes(cursor)
+    
     if law_filter:
         cursor.execute("""
             WITH version_dates AS (
