@@ -3,3 +3,5 @@ data/snapshots/
 __pycache__/
 model_cache/
 *.docx
+embedder/eval_out*/
+

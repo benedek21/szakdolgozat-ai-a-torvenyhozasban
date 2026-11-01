@@ -1,0 +1,298 @@
+{
+  "meta": {
+    "description": "Annotalt kerdessor a GraphRAG kvantitativ kiertekelesehez",
+    "annotated_at": "2026-10-27",
+    "corpus": {
+      "ÁFA törvény": { "version_id": 21, "valid_from": "2026-09-15", "sections": 458 },
+      "SZJA törvény": { "version_id": 47, "valid_from": "2026-10-01", "sections": 164 }
+    },
+    "type_values": ["single_section", "multi_section"],
+    "note": "Minden ground truth szakasz letezese a fenti verziokban psql-lel igazolva. A multi_section parok kozott hatalyos section_references el van, kiveve Q27 (59-62): ott csak 2-hop kapcsolat letezik."
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "question": "Az ÁFA törvény alapján mi a fő szabály szerinti értékhatár az alanyi adómentesség választására?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "188. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q02",
+      "question": "Ki minősül adóalanynak az áfa szempontjából?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "5. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q03",
+      "question": "Mi az adó alapja termék értékesítése és szolgáltatás nyújtása esetében?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "65. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q04",
+      "question": "Milyen adatokat kell kötelezően tartalmaznia a számlának?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "169. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q05",
+      "question": "Mit kell tartalmaznia a nyugtának?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "173. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q06",
+      "question": "Mit jelent a szokásos piaci ár az áfa törvényben?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "255. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q07",
+      "question": "Mikor keletkezik az adólevonási jog?",
+      "relevant_sections": [{ "law": "ÁFA törvény", "section": "119. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q08",
+      "question": "Milyen feltételekkel vehető igénybe a 25 év alatti fiatalok kedvezménye, és mi az éves felső korlátja?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "29/F. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q09",
+      "question": "Milyen szabályok vonatkoznak a tartós befektetésből származó jövedelem adómentességére?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "67/B. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q10",
+      "question": "Mennyi a személyi jövedelemadó mértéke?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "8. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q11",
+      "question": "Kit illet meg a személyi kedvezmény?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "29/E. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q12",
+      "question": "Mi minősül kamatjövedelemnek, és hogyan adózik?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "65. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q13",
+      "question": "Hogyan adózik a termőföld bérbeadásából származó jövedelem?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "73. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q14",
+      "question": "Hogyan adózik a nyereményből származó jövedelem?",
+      "relevant_sections": [{ "law": "SZJA törvény", "section": "76. §" }],
+      "type": "single_section"
+    },
+    {
+      "id": "Q15",
+      "question": "Mely esetekben korlátozott az előzetesen felszámított adó levonása, és mikor van kivétel a korlátozás alól?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "124. §" },
+        { "law": "ÁFA törvény", "section": "125. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q16",
+      "question": "Mi a számla fogalma, és mi minősül számlával egy tekintet alá eső okiratnak?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "168. §" },
+        { "law": "ÁFA törvény", "section": "170. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q17",
+      "question": "Mikor bocsátható ki egyszerűsített adattartalmú számla a számla általános adattartalmához képest?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "169. §" },
+        { "law": "ÁFA törvény", "section": "176. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q18",
+      "question": "Mely tevékenységek mentesek az adó alól közérdekű, illetve egyéb sajátos jellegükre tekintettel?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "85. §" },
+        { "law": "ÁFA törvény", "section": "86. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q19",
+      "question": "Mely adómentes tevékenységek esetében választható az adókötelessé tétel?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "86. §" },
+        { "law": "ÁFA törvény", "section": "88. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q20",
+      "question": "Hogyan kell megállapítani a termékimport adóalapját, és mikor mentes az import az adó alól?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "74. §" },
+        { "law": "ÁFA törvény", "section": "93. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q21",
+      "question": "Hogyan kell elszámolni az adóalap utólagos csökkenését?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "77. §" },
+        { "law": "ÁFA törvény", "section": "153/B. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q22",
+      "question": "Hogyan csökkenti a családi kedvezmény az összevont adóalapot?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "29. §" },
+        { "law": "SZJA törvény", "section": "29/A. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q23",
+      "question": "Milyen sorrendben kell érvényesíteni a 25 év alatti fiatalok kedvezményét és az első házasok kedvezményét?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "29/C. §" },
+        { "law": "SZJA törvény", "section": "29/F. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q24",
+      "question": "Hogyan kell kiszámítani a fizetendő adóelőleget az adóelőleg-alapból?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "47. §" },
+        { "law": "SZJA törvény", "section": "49. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q25",
+      "question": "Hogyan adózik az egyéni vállalkozó a vállalkozói személyi jövedelemadó szabályai szerint?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "49/A. §" },
+        { "law": "SZJA törvény", "section": "49/B. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q26",
+      "question": "Hogyan adózik a tartós befektetési szerződés keretében szerzett osztalék?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "66. §" },
+        { "law": "SZJA törvény", "section": "67/B. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q27",
+      "question": "Hogyan kell kiszámítani az ingatlan értékesítéséből származó jövedelmet?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "59. §" },
+        { "law": "SZJA törvény", "section": "62. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q28",
+      "question": "Milyen közteher terheli a kifizetőt a béren kívüli juttatások után?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "69. §" },
+        { "law": "SZJA törvény", "section": "71. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q29",
+      "question": "Mikor válik valaki áfa-adóalannyá a gazdasági tevékenysége alapján?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "5. §" },
+        { "law": "ÁFA törvény", "section": "6. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q30",
+      "question": "Mikor kell nyugtát kibocsátani, ha az adóalany a számlakibocsátási kötelezettség alól mentesül?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "165. §" },
+        { "law": "ÁFA törvény", "section": "166. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q31",
+      "question": "Hogyan kell elszámolni a levonható adó utólagos módosulását?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "153/A. §" },
+        { "law": "ÁFA törvény", "section": "153/C. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q32",
+      "question": "Mely adómentes tevékenységek esetében mentesül az adóalany az egyes adókötelezettségek alól?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "85. §" },
+        { "law": "ÁFA törvény", "section": "86. §" },
+        { "law": "ÁFA törvény", "section": "257. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q33",
+      "question": "Hogyan csökkenti a négy vagy több gyermeket nevelő anyák kedvezménye az összevont adóalapot?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "29. §" },
+        { "law": "SZJA törvény", "section": "29/D. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q34",
+      "question": "Mennyi adót kell fizetni a kriptoeszközzel végrehajtott ügyletből származó jövedelem után?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "8. §" },
+        { "law": "SZJA törvény", "section": "67/C. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q35",
+      "question": "Mikor minősül az ingó vagyontárgy átruházásából származó jövedelem egyéb jövedelemnek?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "28. §" },
+        { "law": "SZJA törvény", "section": "58. §" }
+      ],
+      "type": "multi_section"
+    },
+    {
+      "id": "Q36",
+      "question": "Milyen kedvezményekről tehet adóelőleg-nyilatkozatot a magánszemély?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "29/A. §" },
+        { "law": "SZJA törvény", "section": "29/F. §" },
+        { "law": "SZJA törvény", "section": "48. §" }
+      ],
+      "type": "multi_section"
+    }
+  ]
+}
