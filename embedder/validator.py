@@ -14,6 +14,10 @@ LLM_MODEL = "qwen2.5:7b"
 NLI_MODEL_NAME = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 
 NLI_DEVICE = "cpu"
+JUDGE_NUM_PREDICT = 512
+JUDGE_NUM_CTX_MIN = 8192
+JUDGE_NUM_CTX_MAX = 16384
+JUDGE_CHARS_PER_TOKEN = 1.9
 
 # lazy loading: csak az első groundedness híváskor töltödik be
 _nli_pipeline = None
@@ -35,9 +39,20 @@ def get_nli_pipeline():
         print("NLI modell betöltve.")
     return _nli_pipeline
 
+def _judge_num_ctx(prompt: str):
+    needed = int(len(prompt) / JUDGE_CHARS_PER_TOKEN) + JUDGE_NUM_PREDICT + 256
+    if needed > JUDGE_NUM_CTX_MAX:
+        return None
+    return max(JUDGE_NUM_CTX_MIN, needed)
+
 def ask_llm_json(prompt: str):
     # chain-of-thought és strukturált JSON kimenet kérése az LLM-től
     # hiba esetén None-t ad vissza
+    num_ctx = _judge_num_ctx(prompt)
+    if num_ctx is None:
+        print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, "
+              f"max num_ctx {JUDGE_NUM_CTX_MAX})")
+        return None
     try:
         response = requests.post(
             f"{OLLAMA_HOST}/api/generate",
@@ -50,20 +65,21 @@ def ask_llm_json(prompt: str):
                     "temperature": 0.0,
                     "seed": 42,
                     "top_k": 1,
-                    "num_predict": 512,
-                    "num_ctx": 8192
+                    "num_predict": JUDGE_NUM_PREDICT,
+                    "num_ctx": num_ctx
                 }
             },
-            # 300s: a J1 óta a bíró a teljes graphrag-kontextust kapja (~16k kar),
-            # amit a qwen2.5:7b lassabban olvas be, mint a korábbi 1000 karaktert
             timeout=300
         )
         response.raise_for_status()
-        result_text = response.json().get("response", "{}").strip()
-        return json.loads(result_text)
-    except json.JSONDecodeError as e:
-        print(f"JSON parse hiba: {e}")
-        return None
+        data = response.json()
+        result_text = (data.get("response") or "{}").strip()
+        try:
+            return json.loads(result_text)
+        except json.JSONDecodeError as e:
+            print(f"JSON parse hiba: {e} (prompt {len(prompt)} kar, num_ctx {num_ctx}, "
+                  f"beolvasott token {data.get('prompt_eval_count')})")
+            return None
     except Exception as e:
         print(f"Hiba: {e}")
         return None
