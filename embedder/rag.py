@@ -18,7 +18,7 @@ LLM_MODEL     = "gemma3:4b"
 
 RETRIEVAL_LIMIT = 5
 IVFFLAT_PROBES = 100
-SEARCH_MODE     = "graphrag"  # "dense" / "hybrid" / "rerank" / "mmr" / "graphrag"
+SEARCH_MODE     = "graphrag"  # "dense" / "hybrid" / "rerank" / "mmr" / "graphrag" / "kg"
 SHOW_VALIDATION = True      # False esetén csak a válasz jelenik meg
 MIN_SIMILARITY  = 0.78      # küszöb-gárda: ez alatt nem generálunk (determinisztikus "nem tudom")
 
@@ -232,6 +232,21 @@ def search_graphrag(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_L
 
     return seeds + rows, gstats
 
+def search_kg(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    # tudásgráf-mód: rerank seedek + fogalom-alapú bővítés (kg_rag.py); a tuple-szerződés változatlan
+    import kg_rag
+
+    seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+    if not seeds:
+        return [], {"used": False, "fallback_rerank": False, "reason": "nincs seed"}
+
+    seed_chars = sum(len(r[4]) for r in seeds)
+    budget = max(0, min(kg_rag.KG_CHAR_BUDGET, CONTEXT_CHAR_BUDGET - seed_chars))
+    rows, kstats = kg_rag.search_kg(cursor, query, embedding, seeds, law_filter=law_filter,
+                                    target_date=target_date, char_budget=budget)
+    kstats["seed_chars"] = seed_chars
+    return seeds + rows, kstats
+
 def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode=SEARCH_MODE):
     if search_mode == "dense":
         return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date), None
@@ -243,43 +258,43 @@ def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LI
         return search_mmr(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date), None
     elif search_mode == "graphrag":
         return search_graphrag(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+    elif search_mode == "kg":
+        return search_kg(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
     else:
         return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date), None
 
-def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
+def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
+    # a generálás előtti rész (keresés, küszöb-gárda, forráslista); az ask_structured és az
+    # evaluate_batch --phase retrieve ugyanezt használja, így a retrieval-metrika azonos
     import time, datetime
-    start_time = time.time()
-    
+
     if target_date is None:
         target_date = datetime.date.today()
-        
+
     law_filter = law_filter_override if law_filter_override is not None else detect_law_filter(query)
     model = get_embedding_model()
     query_embedding = model.encode(f"query: {query}", normalize_embeddings=True).tolist()
-    
+
     conn = psycopg2.connect(DB_URL)
     cursor = conn.cursor()
-    
-    search_start = time.time()
-    
-    results, graph_stats = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
-    
-    search_time = (time.time() - search_start) * 1000
-    
-    if not results:
+    try:
+        search_start = time.time()
+        results, graph_stats = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date, search_mode=search_mode)
+        search_time = (time.time() - search_start) * 1000
+    finally:
         cursor.close()
         conn.close()
-        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.", "sources": [], "stats": None, "triad": None}
+
+    out = {"results": results, "sources": [], "graph_stats": graph_stats, "search_time": search_time, "guard": None}
+    if not results:
+        out["guard"] = "no_results"
+        return out
 
     best_sim = max((float(r[5]) for r in results if len(r) > 5 and r[5] is not None), default=None)
     if best_sim is None or best_sim < MIN_SIMILARITY:
-        cursor.close()
-        conn.close()
-        return {"answer": "A megadott forrásokban nem találtam választ.", "sources": [], "stats": None, "triad": None}
+        out["guard"] = "min_similarity"
+        return out
 
-    context = build_context(results)
-
-    sources = []
     seen_sources = set()
     for row in results:
         short_name, valid_from, valid_to, section_number = row[0], row[1], row[2], row[3]
@@ -289,7 +304,7 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
         if identifier not in seen_sources:
             seen_sources.add(identifier)
             valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
-            sources.append({
+            out["sources"].append({
                 "law_name": short_name,
                 "paragraph": section_number,
                 "valid_from": valid_from.strftime("%Y.%m.%d"),
@@ -298,9 +313,20 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
                 "chunk_text": chunk_text,
                 "similarity": round(similarity, 3) if similarity is not None else None
             })
+    return out
 
-    cursor.close()
-    conn.close()
+def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
+    import time
+
+    r = retrieve_sources(query, target_date=target_date, search_mode=search_mode, limit=limit,
+                         law_filter_override=law_filter_override)
+    if r["guard"] == "no_results":
+        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.", "sources": [], "stats": None, "triad": None}
+    if r["guard"] == "min_similarity":
+        return {"answer": "A megadott forrásokban nem találtam választ.", "sources": [], "stats": None, "triad": None}
+
+    results, graph_stats, search_time, sources = r["results"], r["graph_stats"], r["search_time"], r["sources"]
+    context = build_context(results)
 
     gen_start = time.time()
     answer = generate(query, context)

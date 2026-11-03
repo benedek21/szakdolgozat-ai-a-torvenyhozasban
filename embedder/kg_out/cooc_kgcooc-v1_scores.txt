@@ -1,0 +1,40 @@
+1	R	Tárgy és hatókör kapcsolata
+2	R	Definíciós alárendeltség (részhalmaz)
+3	R	Feltétel és hatókör
+4	R	Tárgy (értékesítés tárgya és adóalap)
+5	R	Feltétel és az ebből fakadó következmény
+6	R	Definíció alapja
+7	X	Rossz illesztés (a fogalom nem szerepel, csak az „adózás utáni” kifejezés része)
+8	R	Kizárás az alapból
+9	X	Puszta felsorolás
+10	R	Tartalmazó dokumentum és tartalom
+11	R	Elszámolás módja (kiadás mint költség)
+12	X	Puszta felsorolás a nyilvántartás elemeiként
+13	R	Definíció alapja
+14	R	Alternatív minősítés az alanytól függően
+15	R	Feltétel és az alap minősítése
+16	R	Azonosság (minősítés)
+17	R	Tárgy és feltétel
+18	X	Puszta felsorolás
+19	X	Puszta felsorolás
+20	X	Puszta felsorolás
+21	R	Birtokos kapcsolat (alanya/eszköze)
+22	R	Alany és a cselekvés tárgya
+23	R	Alany és a birtokba vett tárgy
+24	R	Forrás és eredet
+25	R	Nyilvántartásban megjelölt szereplő
+26	R	Eredet negációja
+27	H	Laza kapcsolat, csupán egy közös kontextuson/alanyon keresztül kapcsolódnak
+28	X	Beágyazott kifejezés (a második fogalom megnevezésének része)
+29	X	Beágyazott kifejezés (a második fogalom megnevezésének része)
+30	X	Puszta felsorolás
+31	R	Az adó megállapításának alapja és szorzója
+32	R	Feltétel (adott biztosítás esetén érvényes minősítés)
+33	R	Definíciós azonosság
+34	R	Alany és az általa szerzett jövedelem
+35	R	Eredet és minősítés
+36	R	Cselekvő alany és a benyújtott tárgy
+37	R	Definíciós hivatkozás
+38	R	Feltétel a jogosultsághoz
+39	R	Esemény és a hozzá tartozó alap megállapítása
+40	X	Puszta felsorolás

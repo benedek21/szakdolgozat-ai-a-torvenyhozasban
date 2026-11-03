@@ -297,7 +297,7 @@ with st.sidebar:
 
     selected_search_mode = st.selectbox(
         "Keresési mód",
-        options=["graphrag", "rerank", "hybrid", "dense", "mmr"],
+        options=["graphrag", "kg", "rerank", "hybrid", "dense", "mmr"],
         index=0,
         help="A szemantikus keresés algoritmusának kiválasztása.",
     )
@@ -410,7 +410,18 @@ def render_stats(stats: dict):
     )
 
     g = stats.get("graph")
-    if g:
+    if g and stats.get("search_mode") == "kg":
+        concepts = ", ".join(f"{c['label']} ({c['via']})" for c in g.get("concepts", [])) or "–"
+        if g.get("fallback_rerank"):
+            st.caption(f"Tudásgráf: visszaváltás rerankra ({g.get('reason', 'nincs jelölt')}) · fogalmak: {concepts}")
+        else:
+            st.caption(
+                f"Tudásgráf (run {g.get('kg_run_id')}): fogalmak: {concepts} · "
+                f"{g.get('neighbours_kept')} szakasz ({g.get('neighbours_found')} jelöltből) · "
+                f"{g.get('definitions', 0)} definíció · {g.get('facts', 0)} tény · {g.get('relations', 0)} kapcsolat · "
+                f"{g.get('chars_used')}/{g.get('char_budget')} karakter"
+            )
+    elif g:
         if g.get("fallback_rerank"):
             st.caption("Gráf: nincs behúzható szomszéd, visszaváltás rerankra")
         elif g.get("used"):

@@ -1,6 +1,0 @@
-RERANK "Az ÁFA törvény alapján mi a fő szabály szerinti értékhatár az alanyi adómentesség választására?"
-DENSE "Mekkora az alanyi adómentesség választására jogosító éves értékhatár, és hogyan kell azt számítani időarányosan?"
-RERANK "Mennyi az alanyi áfamentesség felső értékhatára?"
-RERANK "Milyen feltételekkel vehető igénybe a 25 év alatti fiatalok kedvezménye, és mi az éves felső korlátja?"
-RERANK T.O. "Hogyan kell kiszámítani az ingatlan értékesítéséből származó jövedelmet?"
-"Milyen szabályok vonatkoznak a tartós befektetésből származó jövedelem adómentességére?"

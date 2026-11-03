@@ -18,8 +18,9 @@ A rendszer mikroszolgáltatás-alapú, konténerizált környezetben működik:
 * **Adatbázis:** PostgreSQL 15 + pgvector & pgadmin bővítmény
 * **Feldolgozó egység:** Python 3 alapú szkriptek
 * **Embedding modell:** `intfloat/multilingual-e5-large` (1024 dimenzió, GPU-n fut)
-* **LLM:** `qwen2.5:7b` & `llama3.2:3b` lokálisan futtatva Ollama-val
-* **NLI modell:** `mDeBERTa-v3-base-mli-xnli` - Groundedness méréséhez, lokálisan futtatva
+* **LLM (lokálisan, Ollama):** `gemma3:4b` a válaszgeneráláshoz és a KG-kapcsolatokhoz, `qwen2.5:7b` a RAG-triád bírájaként
+* **Reranker:** `cross-encoder/ms-marco-MiniLM-L-6-v2`
+* **NLI modell:** `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` - Groundedness méréséhez, lokálisan futtatva
 * **Adatforrás:** Nemzeti Jogszabálytár (njt.hu) — ÁFA és SZJA törvények 2010–2027 közötti PDF verziói (48 verzió: 22 ÁFA + 26 SZJA), az njt.hu **új exportformátumában** (oldalankénti lábjegyzet-apparátus, tipográfiailag kódolt jogszabály-hierarchia)
 
 ---
@@ -33,37 +34,28 @@ A rendszer futtatásához az alábbiak szükségesek:
 | Docker Desktop | legújabb | Konténerek futtatásához |
 | NVIDIA Container Toolkit | legújabb | GPU hozzáférés Dockerből |
  
+### Környezeti változók
+
+A repó gyökerében kell egy `.env` fájl ezekkel a kulcsokkal: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `HF_TOKEN`.
+
 ### Ollama (Docker-konténerként fut, külön telepítés nem kell)
- 
-Az Ollama a `docker-compose.yml`-ben önálló szolgáltatásként (`ollama`) fut, GPU-val,
-a modelleket egy perzisztens Docker volume (`ollama_models`) tárolja. A többi konténer
-a Docker belső hálóján, az `ollama:11434` címen éri el — **nincs Dockeren kívüli
-(host) hálózati kommunikáció**.
- 
-1. Indítsd el a stacket (ez elindítja az `ollama` konténert is):
+
+Az Ollama a `docker-compose.yml`-ben önálló szolgáltatásként (`ollama`) fut, GPU-val. A modelleket az `E:/Ollama` mappában tárolja, ennek léteznie kell. A többi konténer a Docker belső hálóján, az `ollama:11434` címen éri el; a hostra kitett `11434`-es port csak diagnosztikára való.
+
 ```bash
-docker-compose up -d
-```
-2. Húzd be a szükséges modelleket **a konténerbe** (egyszeri lépés, a volume megőrzi):
-```bash
-docker exec szakdoga_ollama ollama pull qwen2.5:7b    # RAG generáláshoz
-docker exec szakdoga_ollama ollama pull llama3.2:3b   # RAG Triad validációhoz
-```
-3. Ellenőrizd, hogy megvannak-e:
-```bash
+docker compose up -d db ollama
+docker exec szakdoga_ollama ollama pull gemma3:4b    # generálás, KG-kapcsolatok
+docker exec szakdoga_ollama ollama pull qwen2.5:7b   # RAG-triád bíró
 docker exec szakdoga_ollama ollama list
 ```
- 
-A szolgáltatások az `OLLAMA_HOST=http://ollama:11434` környezeti változón keresztül
-érik el az Ollamát (a compose állítja be). A `11434`-es port a hostra is ki van
-téve, de ez csak kényelmi/diagnosztikai célt szolgál — a konténerek egymással a
-Docker belső hálóján kommunikálnak.
- 
+
+A Hugging Face modellek első használatkor töltődnek le a `model_cache` mappába.
+
 ---
 
 ## Adatbázis séma
 
-Az adatbázis 7 táblából áll, amelyek a feldolgozási pipeline egyes lépéseit fedik le:
+Az alap 7 táblát a `database/schema.sql` hozza létre, **csak üres `postgres_data` mappánál**, a konténer első indításakor:
 
 | Tábla | Szerepe |
 | :--- | :--- |
@@ -75,13 +67,41 @@ Az adatbázis 7 táblából áll, amelyek a feldolgozási pipeline egyes lépés
 | `section_references` | GraphRAG gráf-élek: „az X szakasz hivatkozik az Y szakaszra" |
 | `graph_metrics` | Hálózatelemzési metrikák szakaszonként (fokszám, PageRank, betweenness, komponens) |
 
-A részletes tábla- és mezőleírásokat a [`database_readme.md`](database_readme.md) tartalmazza.
+A tudásgráf 4 táblája külön fájlban van (`database/kg_schema.sql`), és **kézzel kell alkalmazni** (lásd [Tudásgráf](#tudásgráf-kg)):
+
+| Tábla | Szerepe |
+| :--- | :--- |
+| `kg_runs` | Egy KG-építés egy hatályállapotra (`snapshot_date`) |
+| `kg_nodes` | Csomópontok: törvény, rész, fejezet, szakasz, fogalom, külső jogszabály, összeg |
+| `kg_edges` | Típusos élek forrásszakasszal és szövegrészlettel |
+| `kg_node_metrics` | A KG hálózati metrikái (fokszám, PageRank, betweenness, komponens) |
+
+A részletes tábla- és mezőleírásokat a [`database/database_readme.md`](database/database_readme.md) tartalmazza.
 
 Az adatbázis kiegészítve `pgadmin` bővítménnyel, az adatbázis egyszerűbb, webes kezelése érdekében.
 
 ## Adatfeldolgozási pipeline
 
-A szkripteket az alábbi sorrendben kell futtatni. Minden lépés a megelőző lépés eredményére épül.
+A szkripteket az alábbi sorrendben kell futtatni. Minden lépés a megelőző lépés eredményére épül. Nulláról indulva a teljes sor:
+
+```bash
+docker compose build
+docker compose up -d db ollama
+
+docker compose run --rm scraper python main.py
+docker compose run --rm scraper python parser.py
+docker compose run --rm scraper python data_analyzer.py
+docker compose run --rm scraper python gap_analysis.py
+docker compose run --rm scraper python reference_extractor.py
+docker compose run --rm scraper python graph_analysis.py
+docker compose run --rm scraper python chunker.py
+docker compose run --rm embedder python embedder.py
+docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -c "REINDEX INDEX idx_document_chunks_embedding;"
+```
+
+Utána a [Tudásgráf](#tudásgráf-kg) lépései, majd a felület és a [kiértékelés](#kiértékelés) következik. A parancsokat PowerShellből futtasd: a Git Bash átírja a konténeren belüli `/app/...` útvonalakat.
+
+> **Dátumfüggés:** a `reference_extractor.py` és a `chunker.py` a futás napján hatályos szöveget dolgozza fel. Az állományban van `2027-01-01`-es ÁFA-verzió, ezért ettől a naptól más lesz a korpusz, és az [ellenőrző számok](#ellenőrző-számok) és a gold kérdéssor szakaszai is eltérhetnek.
 
 ### 1. `main.py` — PDF-ek regisztrálása
 Beolvassa a `/app/data/afa` és `/app/data/szja` mappákban található PDF fájlokat, és felveszi őket az adatbázisba (`laws` és `law_versions` táblák). A fájlnévből kinyeri a hatálybalépés dátumát (pl. `2024-01-01_afa.pdf`). Minden újonnan felvett verzió `pending` státusszal kerül be.
@@ -89,7 +109,7 @@ Beolvassa a `/app/data/afa` és `/app/data/szja` mappákban található PDF fáj
 **Lemez ↔ adatbázis konzisztencia-ellenőrzés:** a futás végén összeveti a mappában lévő fájlokat a DB-ben regisztrált verziókkal, és nevesítve jelzi, ha egy fájl nem került be, vagy ha egy DB-rekord már nem létező fájlra mutat. A `cursor.rowcount` alapján a *tényleges* beszúrásokat számolja (a korábbi verzió az `ON CONFLICT DO NOTHING` esetén is „Hozzáadva"-t írt ki, így a kimenet nem a valóságot mutatta). Erre azért van szükség, mert ha a PDF-letöltés még folyamatban van — vagy a Docker Desktop bind-mountja még nem propagálta a friss fájlt a konténerbe —, csendben hiányos inventárium keletkezne.
 
 ```bash
-docker-compose run --rm scraper python main.py
+docker compose run --rm scraper python main.py
 ```
 
 ### 2. `parser.py` — Szöveg kinyerése és paragrafusokra bontás
@@ -119,8 +139,8 @@ A sor típusát az **első látható span** fontja és a sor legnagyobb betűmé
 **Idempotens mentés:** `ON CONFLICT (version_id, section_number) DO UPDATE`, tehát az újrafuttatás felülírja a korábbi betöltést. (A korábbi `DO NOTHING` miatt egy javított parser nem frissítette a már betöltött adatot, csak teljes `DELETE` után.) A `--all` kapcsoló minden verziót újrafeldolgoz, nem csak a `pending`-eket.
 
 ```bash
-docker-compose run --rm scraper python parser.py
-docker-compose run --rm scraper python parser.py --all   # minden verzió újra
+docker compose run --rm scraper python parser.py
+docker compose run --rm scraper python parser.py --all   # minden verzió újra
 ```
 
 ### 3. `data_analyzer.py` — Szövegtisztítás
@@ -134,10 +154,10 @@ A tipográfia-alapú parser már eleve tiszta szöveget ad, így ez a lépés ma
 
 > **Kivett lépés — keresztbeutalások egységesítése.** A `normalize_cross_references` **ragokat vágott le**, és ezzel nyelvtanilag hibás szöveget hagyott a RAG-korpuszban: `"121. §-on alapul"` → `"121. § alapul"`, `"(4) bekezdésben meghatározott"` → `"(4) bek. meghatározott"`, `"161. §-ban nem szabályozott"` → `"161. § nem szabályozott"`. A hivatkozás-kinyerés **nem igényli**: a `reference_extractor.py` a `SECTION_REF_PATTERN` `num` csoportjából képzi a gráf-élt, ami a ragtól független — a normalizált `bek.` forma csak a `raw_match` diagnosztikai mezőt gazdagította. Az alkalmazott elv: a **tárolt szöveg legyen forráshű**, a normalizálást a fogyasztó végezze a saját olvasásán. A függvény a fájlban maradt, csak a pipeline-ból van kivéve.
 
-Először mindig `dry_run=True` módban futtatandó, hogy ellenőrizhetők legyenek a változások mentés előtt.
+A szkript alapértelmezésben **azonnal ment** (`run_cleaning(dry_run=False)`). Ha előbb csak a változásokat akarod látni, a fájl végén állítsd `dry_run=True`-ra.
 
 ```bash
-docker-compose run --rm scraper python data_analyzer.py
+docker compose run --rm scraper python data_analyzer.py
 ```
 
 ### 4. `gap_analysis.py` — Verzióközi változáskövetés
@@ -150,10 +170,26 @@ docker-compose run --rm scraper python data_analyzer.py
 
 
 ```bash
-docker-compose run --rm scraper python gap_analysis.py
+docker compose run --rm scraper python gap_analysis.py
 ```
 
-### 5. `chunker.py` — Darabolás és vektorizálás előkészítése
+### 5. `reference_extractor.py` — Hivatkozási gráf
+A ma hatályos szakaszok szövegéből kinyeri a jogszabályi hivatkozásokat (`internal`, `cross_law`, `external`), és a `section_references` táblába menti.
+
+```bash
+docker compose run --rm scraper python reference_extractor.py
+```
+
+### 6. `graph_analysis.py` — Hálózatelemzés
+A hivatkozásokból irányított gráfot épít, és a metrikákat a `graph_metrics` táblába írja.
+
+```bash
+docker compose run --rm scraper python graph_analysis.py
+```
+
+> **Az 5. lépés nem hagyható ki:** a `kg_build.py` a `section_references`-ből építi a `CITES` éleket. Ha a tábla üres, a KG hibaüzenet nélkül 0 `CITES` éllel épül.
+
+### 7. `chunker.py` — Darabolás és vektorizálás előkészítése
 **Hierarchikus chunkolási stratégia** — a szöveg logikai struktúráját követi a jogi szövegek sajátosságaihoz igazodva:
 1. Bekezdés szinten vág (`(1)`, `(2)` számozás alapján)
 2. Bekezdésen belül alpont szinten vág (`a)`, `b)` jelölések alapján), a szülő bekezdés kontextusát minden alponthoz örökítve
@@ -164,62 +200,126 @@ Csak a jelenleg hatályos szakaszokat (`valid_from <= ma` és `valid_to >= ma`) 
 **Hierarchia-előtag a chunk szövegében (contextual retrieval).** Minden chunk szövege egy kontextus-sorral kezdődik, pl. `ÁFA törvény | ADÓ MÉRTÉKE | 82. § | Adó mértéke`. Ez **szándékosan a `chunk_text`-be** kerül, nem csak a `metadata_text`-be: az `embedder.py` kizárólag a `chunk_text`-et vektorizálja (`passage: {chunk_text}`), tehát a `metadata_text` nem jutna be az embeddingbe. A hierarchia viszont pont azokat a kulcsszavakat hordozza, amiket a felhasználó kérdez („mennyi az áfakulcs" → `ADÓ MÉRTÉKE`), miközben a `law_sections.content` tiszta normatív szöveg marad — így a `content_hash`, a `gap_analysis.py` változáskövetése és a gráf-kinyerés érintetlen.
 
 ```bash
-docker-compose run --rm scraper python chunker.py
+docker compose run --rm scraper python chunker.py
 ```
 
-### 6. `embedder.py` — Vektorizálás
+### 8. `embedder.py` — Vektorizálás
 A `document_chunks` táblában lévő szövegdarabokat az `intfloat/multilingual-e5-large` embedding modellel vektorizálja, és az eredményt visszamenti a táblába (`embedding` oszlop). Csak az `embedding IS NULL` státuszú chunkokat dolgozza fel, így újrafuttatás esetén csak az új chunkokat vektorizálja újra. GPU-n fut, batch mérete 64.
 
 ```bash
-docker-compose run --rm embedder python embedder.py
+docker compose run --rm embedder python embedder.py
 ```
+
+Az IVFFlat index az üres táblán jön létre, ezért a vektorizálás után újra kell építeni:
+
+```bash
+docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -c "REINDEX INDEX idx_document_chunks_embedding;"
+```
+
+**Gyorsabb út:** a `database/parquet_manager.py import` egy korábbi `data/snapshots/*.parquet` fájlból visszatölti a törvényeket, verziókat, szakaszokat és chunkokat, újravektorizálás nélkül. A `gap_analysis.py`, a `reference_extractor.py` és a `graph_analysis.py` ekkor is kell.
+
+---
+
+## Tudásgráf (KG)
+
+A hivatkozási gráf mellé épülő hibrid jogi tudásgráf a projekt jelenlegi prioritása. A fogalmakat determinisztikus kinyerés adja (értelmező rendelkezések, „a továbbiakban” rövidítések, alcímek, összegek); az LLM csak a megadott fogalmak közti kapcsolatot tipizálja, zárt listából, és csak szó szerint igazolt szövegrészlettel kerülhet él a gráfba. Az ontológia, a döntések és a mérési terv: [`KG_TERV.md`](KG_TERV.md).
+
+| Fájl | Szerep | DB-be ír? |
+| :--- | :--- | :--- |
+| `database/kg_schema.sql` | A KG táblái | igen |
+| `embedder/kg_lexicon.py` | Determinisztikus kinyerés, tő-alapú fogalom-felismerés, önteszt | nem |
+| `embedder/kg_build.py` | KG-építés, fogalom-embedding | igen, kivéve `--dry-run` |
+| `embedder/kg_analysis.py` | Hálózati metrikák, összevetés a hivatkozási gráffal | igen, kivéve `--dry-run` |
+| `embedder/kg_relations.py` | LLM-es kapcsolattipizálás, kimenet: `embedder/kg_out/relations_*` | csak `--load` |
+| `embedder/kg_rag.py` | A `kg` keresési mód | nem |
+
+```bash
+# séma: mindig fájlból, a § és az ékezetek miatt
+docker cp database/kg_schema.sql szakdoga_db:/tmp/kg_schema.sql
+docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -f /tmp/kg_schema.sql
+
+# próba írás nélkül
+docker compose run --rm embedder python /app/kg_lexicon.py
+docker compose run --rm embedder python /app/kg_build.py --dry-run
+
+# építés (minden futás új kg_runs sor)
+docker compose run --rm embedder python /app/kg_build.py
+docker compose run --rm embedder python /app/kg_analysis.py
+
+# LLM-réteg: előbb mintapróba, közben más ne fusson az Ollamán
+docker compose run --rm embedder python /app/kg_relations.py --gold --limit 20
+docker compose run --rm embedder python /app/kg_relations.py
+docker compose run --rm embedder python /app/kg_relations.py --load
+```
+
+A `--gold` csak mintapróbára való: a végleges méréshez a teljes korpuszon futott LLM-réteg kell, különben a gold szakaszok előnyt kapnak. A teljes futás 553 ablak, és megszakítás után folytatható.
 
 ---
 
 ## RAG rendszer
 
 ### `rag.py`
-A teljes RAG pipeline egy fájlban. Természetes nyelvű kérdést kap, visszakeresi a releváns törvényszakaszokat, majd a `qwen2.5:7b` modellel magyar nyelvű választ generál kizárólag a forrásszövegek alapján.
+A teljes RAG pipeline egy fájlban. Természetes nyelvű kérdést kap, visszakeresi a releváns törvényszakaszokat, majd a `gemma3:4b` modellel magyar nyelvű választ generál kizárólag a forrásszövegek alapján.
 
 **Automatikus törvény-felismerés:** ha a kérdésben szerepel az "áfa" vagy "szja" szó, automatikusan az adott törvényre szűr. Egyéb esetben mindkét törvényben keres.
 
-**Hallucináció ellen:** `temperature=0.1` és explicit prompt utasítás — ha a válasz nem található a forrásban, a modell ezt jelzi ahelyett hogy kitalálná.
+**Hallucináció ellen:** `temperature=0.1` és determinisztikus küszöb-gárda: ha a legjobb koszinusz-hasonlóság `MIN_SIMILARITY = 0,78` alatt van, a rendszer nem generál, hanem elutasít. A korpuszon kívüli, de adó-témájú kérdéseket (0,80–0,84) ez nem szűri ki megbízhatóan.
+
+**Keresési módok** (`SEARCH_MODE` a fájl tetején, a felületen választóval):
+
+| Mód | Működés |
+| :--- | :--- |
+| `dense` | tisztán vektoros koszinusz-hasonlóság |
+| `hybrid` | vektoros + kulcsszavas |
+| `rerank` | vektoros jelöltek + cross-encoder újrarangsorolás |
+| `mmr` | diverzitás-alapú válogatás |
+| `graphrag` | rerank seedek + a hivatkozási gráf szomszédai (`graph_rag.py`) |
+| `kg` | rerank seedek + a tudásgráf fogalmai, szakaszonként a kérdéshez legközelebbi chunk, 8 000 karakteres kerettel (`kg_rag.py`) |
 
 Teszt kérdéssel:
 ```bash
-docker-compose run --rm embedder python rag.py "Hogyan kell meghatározni az adó alapját termékértékesítésnél?"
+docker compose run --rm embedder python rag.py "Hogyan kell meghatározni az adó alapját termékértékesítésnél?"
 ```
 
 Vagy begépelt kérdéshez:
 ```bash
-docker-compose run --rm embedder python rag.py
+docker compose run --rm embedder python rag.py
 ```
 
 ### `validator.py` — RAG Triad validáció
 Minden kérdés-válasz párt három metrika szerint értékel, hibrid architektúrával: 
 | Metrika | Módszer | Mit mér |
 | :--- | :--- | :--- |
-| **Context Relevance** | `llama3.2:3b` + Chain-of-Thought | Mennyire releváns a visszakeresett szöveg a kérdéshez? |
+| **Context Relevance** | `qwen2.5:7b` + Chain-of-Thought | Mennyire releváns a visszakeresett szöveg a kérdéshez? |
 | **Groundedness** | `mDeBERTa-v3-base-mnli-xnli` NLI modell | A generált válasz kizárólag a forrásból következik-e? |
-| **Answer Relevance** | `llama3.2:3b` + Chain-of-Thought | A válasz megválaszolja-e a feltett kérdést? |
+| **Answer Relevance** | `qwen2.5:7b` + Chain-of-Thought | A válasz megválaszolja-e a feltett kérdést? |
 
-A Groundedness mérése lokális NLI modellel történik, ez gyorsabb és megbízhatóbb mint az LLM-alapú megközelítés, mivel az entailment/neutral/contradiction osztályozás matematikailag jól definiált feladat. A Context Relevance és Answer Relevance méréséhez Chain-of-Thought promptokat használ, amelyek először indoklást generálnak, majd abból adnak pontszámot.
+A Groundedness mérése lokális NLI modellel történik (`nli-window-v1`): a válasz minden mondata hipotézis, a premissza a kontextus átfedő, 381 tokenes ablaka (így a hosszú gráfos kontextus vége is számít, nem csak az első 512 token); mondatonként a legjobb ablak pontja (`entailment − 0,8·contradiction − 0,3·neutral`), a végső pont a mondatok átlaga. Az NLI a GPU-n fut, de csak a betöltött Ollama-modell kiürítése után, utána a VRAM felszabadul. A 2026-11-03 előtti groundedness-számok (zero-shot pipeline, amely a gráfos kontextusnál a választ le is vágta) érvénytelenek, lásd `munkanaplo.md`. A Context Relevance és Answer Relevance méréséhez Chain-of-Thought promptokat használ, amelyek először indoklást generálnak, majd abból adnak pontszámot.
 
 A validáció automatikusan fut minden kérdésnél (`SHOW_VALIDATION = True`), de kikapcsolható.
 
-### `search_test.py` — Keresési módok tesztelése
-Négy keresési stratégia közül választható a fájl tetején:
-
-```python
-SEARCH_MODE = "dense"    # tisztán vektoros cosine similarity
-SEARCH_MODE = "hybrid"   # vektoros + kulcsszavas (70/30 arány)
-SEARCH_MODE = "rerank"   # vektoros jelöltek + cross-encoder újrarangsorolás
-SEARCH_MODE = "mmr"      # diverzitás-alapú, kiszűri a duplikált verziókat
-```
+### Felület
 
 ```bash
-docker-compose run --rm embedder python search_test.py
+docker compose up -d frontend
 ```
+
+A Streamlit-felület a http://localhost:8501 címen érhető el. A `rag.py` vagy a `kg_*.py` módosítása, illetve új KG-futás után: `docker compose restart frontend`.
+
+---
+
+## Kiértékelés
+
+Az `evaluate_batch.py` a `rerank`, `graphrag` és `kg` módokat méri az `embedder/tesztkerdesek.json` 36 kérdésén (gold szakaszokkal, egy- és többszakaszos típus szerint bontva). A mérés kétkörös, mert a 6 GB VRAM-on a generátor és a bíró egymást kiléptetné:
+
+```bash
+docker compose run --rm embedder python /app/evaluate_batch.py --phase generate
+docker compose run --rm embedder python /app/evaluate_batch.py --phase score
+docker compose run --rm embedder python /app/evaluate_batch.py --phase report
+```
+
+A kimenet az `embedder/eval_out` mappába kerül, a meglévő rekordok megmaradnak. Füstteszthez külön mappa adható: `--phase generate --modes kg --repeats 1 --out-dir /app/eval_out_kg_smoke`.
+
 ---
 
 ## Használati Útmutató
@@ -227,9 +327,9 @@ docker-compose run --rm embedder python search_test.py
 ### Rendszer indítása és leállítása
 | Feladat | Parancs |
 | :--- | :--- |
-| Konténerek indítása (háttérben) | `docker-compose up -d` |
-| Konténerek leállítása | `docker-compose down` |
-| Új függőség / Séma módosítás után | `docker-compose up --build -d` |
+| Konténerek indítása (háttérben) | `docker compose up -d` |
+| Konténerek leállítása | `docker compose down` |
+| Új függőség után | `docker compose up --build -d` |
 
 ### Hasznos lekérdezések (adatbázis ellenőrzés)
 | Mit ellenőrzünk | Lekérdezés |
@@ -243,8 +343,27 @@ docker-compose run --rm embedder python search_test.py
 | Vektorizált chunkok száma | `SELECT count(*) FROM document_chunks WHERE embedding IS NOT NULL;` |
 
 ```bash
-docker-compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
+docker compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
 ```
+
+A `§`-t vagy ékezetet tartalmazó lekérdezést PowerShellből fájlból futtasd (`docker cp`, majd `psql -f`), mert a pipe elnyeli ezeket a karaktereket, és a szűrő hamisan 0 sort ad.
+
+### Ellenőrző számok
+
+A 2026 novemberi állapot (a 2026-11-01-i hatályállapotra):
+
+| Mit | Érték |
+| :--- | :---: |
+| `law_versions` | 48 |
+| `law_sections` | 12 164 |
+| `section_changes` | 11 823 |
+| `section_references` | 1 108 |
+| `graph_metrics` | 622 |
+| `document_chunks` (mind vektorizálva) | 6 068 |
+| `kg_build --dry-run`: csomópontok | 622 szakasz, 429 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
+| `kg_build --dry-run`: főbb élek | 3 239 `MENTIONS`, 992 `CITES`, 688 `ABOUT`, 301 `DEFINES` |
+
+Ha a `document_chunks` 2 313, a `graph_metrics` 164, az azt jelenti, hogy kiesett az ÁFA. Tipikus ok egy `pending` vagy 0 szakaszos verzió a `data/afa` mappában: ezt választja a hatályossági szűrő, ha ez a legfrissebb a mai napra. A `parser.py` a szöveg nélküli (például nyomtatott vagy szkennelt) PDF-et kihagyja, és az ilyen fájl `pending` marad.
 
 ---
 
@@ -262,7 +381,7 @@ docker-compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
 * **Contextual retrieval:** a hierarchia a chunk szövegének előtagjaként kerül az embeddingbe, miközben a forrásszöveg tiszta marad.
 * **Idempotens pipeline:** a `parser.py` `ON CONFLICT DO UPDATE`-tel ír és `--all` kapcsolóval újrafuttatható, tehát egy javított parser nem igényel teljes adatbázis-törlést.
 * **Inventárium-ellenőrzés:** a `main.py` összeveti a lemezt és az adatbázist, így a hiányosan letöltött állomány nem okoz csendben hiányos korpuszt.
-* **Eredmény:** 12 176 szakasz (ÁFA 8425 + SZJA 3751), hierarchia mindenhol kitöltve, 0 szakasz nélküli verzió.
+* **Eredmény:** 12 164 szakasz, hierarchia mindenhol kitöltve, 0 szakasz nélküli verzió.
 
 ### Adatminőség és redundancia-analízis
 * **Szemantikai hash-generáló:** MD5 alapú hashing bevezetése az átfedések azonosítására.
@@ -278,16 +397,22 @@ docker-compose exec db psql -U onlab_user -d jogszabaly_db -c "<lekérdezés>"
 * **Inkrementális vektorizálás** (`embedder.py`): csak az `embedding IS NULL` státuszú chunkokat dolgozza fel újra.
 
 ### RAG prototípus
-* **Szemantikus keresés** (`search_test.py`): négy keresési mód — dense, hybrid, rerank, MMR.
-* **RAG rendszer** (`rag.py`): automatikus törvény-felismerés, hallucinációvédelem, `qwen2.5:7b` lokális LLM Ollama-val.
+* **Szemantikus keresés:** négy keresési mód — dense, hybrid, rerank, MMR.
+* **RAG rendszer** (`rag.py`): automatikus törvény-felismerés, hallucinációvédelem, lokális LLM Ollama-val.
 * **RAG Triad validáció** (`validator.py`): hibrid architektúra - Groundedness mérése lokális NLI modellel (mDeBERTa), Context Relevance és Answer Relevance Chain-of-Thought promptokkal LLM-mel.
+
+### GraphRAG és tudásgráf
+* **Hivatkozási gráf** (`reference_extractor.py`, `graph_analysis.py`): szakasz-szakasz élek és hálózati metrikák.
+* **`graphrag` mód** (`graph_rag.py`): rerank seedek + dátumra szűrt gráf-szomszédok, karakter-kerettel.
+* **Kiértékelés** (`evaluate_batch.py`, `retrieval_metrics.py`): 36 gold kérdés, Recall@k, MRR, nDCG, Graph Utilization, kétkörös RAG-triád.
+* **Hibrid tudásgráf** (`kg_*.py`): determinisztikus fogalmak, LLM-es kapcsolattipizálás zárt szókinccsel, `kg` keresési mód. A szakaszhalmaz a hivatkozási gráfban 97, a KG-ben 29 komponensre esik, és a legnagyobb komponens mindkét törvényt átfogja. Az LLM-réteg és a `kg` mód éles mérése még hátravan.
 
 
 ---
 
 ## Redundancia vizsgálat eredménye (adattisztítás előtt)
 
-> **Megjegyzés:** az alábbi számok a **korábbi, régi formátumú** PDF-állományon (120 verzió) készültek, és történeti referenciaként maradtak itt. Az állomány cseréje és a tipográfia-alapú kinyerés után az aktuális korpusz 48 verzió / 12 176 szakasz.
+> **Megjegyzés:** az alábbi számok a **korábbi, régi formátumú** PDF-állományon (120 verzió) készültek, és történeti referenciaként maradtak itt. Az állomány cseréje és a tipográfia-alapú kinyerés után az aktuális korpusz 48 verzió / 12 164 szakasz.
 
 ```sql
 SELECT 
@@ -318,6 +443,8 @@ A 10 legtöbbet módosított paragrafus:
 
 ---
 ### Jövőbeli tervek:
+A következő lépések részletesen: [`KG_TERV.md`](KG_TERV.md), [`FOLYTATASI_TERV.md`](FOLYTATASI_TERV.md).
+
 - Keresési rangsorolás finomhangolása dátum alapján
 - **Mellékletek feldolgozása** — jelenleg a parser az első melléklet-fejlécnél megáll, a mellékletek nem kerülnek az adatbázisba. Nyitott kérdés, hogy milyen egységként kerüljenek be (a 82. § az 5%-os kulcshoz a 3. számú mellékletre hivatkozik, tehát a gráf-élek egy része emiatt nem teljes).
 - **Historikus visszakeresés** — a levágott lábjegyzet-apparátus módosítás-történeti metaadatot hordoz („a 6. § (4) bek. b) pontja a 2022: XLV. törvény 35. §-ával megállapított szöveg"); ez a forrás-PDF-ekből bármikor újra kinyerhető egy `law_versions.footnote_apparatus` oszlopba, majd egy `law_change_notes` táblába strukturálható.

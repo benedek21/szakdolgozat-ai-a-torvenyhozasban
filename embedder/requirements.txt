@@ -9,3 +9,6 @@ requests
 pymupdf
 pyarrow
 pandas
+snowballstemmer
+networkx==3.3
+scipy

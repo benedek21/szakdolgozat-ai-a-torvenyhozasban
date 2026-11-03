@@ -1,0 +1,18 @@
+{
+  "ok": 15,
+  "ok_empty": 0,
+  "failed": 5,
+  "skipped": 0,
+  "truncated": 0,
+  "relations": 91,
+  "verified": 48,
+  "rejected": 5,
+  "unverified": 50,
+  "model": "gemma3:12b",
+  "prompt_version": "kgrel-v1",
+  "kg_run_id": 1,
+  "windows_total": 20,
+  "started_at": "2026-11-02T19:17:44",
+  "finished_at": "2026-11-02T20:34:47",
+  "avg_seconds_per_window": 108.29
+}

@@ -1,0 +1,47 @@
+1	R	Helyes: a nyilvántartás vezetése a kötelezettség
+2	R	Helyes
+3	X	Az adat szolgáltatása a kötelezettség, nem az adó
+4	R	Helyes
+5	X	A mentesség egy specifikus típusból (tételes költségelszámolást alkalmazó őstermelő) történik, nem az általános őstermelőből
+6	R	Helyes
+7	R	Helyes
+8	X	A kötelezettség alanya a szolgáltató, nem a fizetés
+9	X	A beszerzési ár határozza meg, a teljesítés csak az időpont
+10	X	Az adónyilvántartásban rögzítés a kötelezettség, nem maga a nyilvántartás
+11	X	A termékértékesítés mentes, nem az adóalany
+12	R	Helyes
+13	X	A biztosítási díjat meghaladó rész az egyéb jövedelem, nem maga a díj
+14	R	Helyes
+15	X	A teljesítésből származó összeg minősül jövedelemnek, nem a teljesítés maga
+16	R	Helyes
+17	R	Helyes
+18	R	Helyes
+19	X	A tagok minősülnek együttesen adóalanynak, nem a csoportos adóalanyiság intézménye
+20	X	Az árrés határozza meg az alapot, nem a viszonteladó személye
+21	R	Helyes
+22	R	Helyes: a tételes nyilvántartás vezetése a kötelezettség
+23	X	A vámérték határozza meg, a teljesítés csak az időpont
+24	R	Helyes
+25	R	Helyes
+26	X	Az árrés határozza meg az alapot, nem az utazásszervező
+27	X	Hibás célpont és irány: a magánszemély a kötelezett
+28	X	A rögzítés a kötelezettség az adónyilvántartásban, nem a nyilvántartás mint tárgy
+29	X	Az értékesítés/beszerzés mentes, nem a Közösség
+30	R	Helyes
+31	X	A nyilvántartás vezetése a kötelesség, a program csak kontextus
+32	R	Helyes
+33	X	Az összeg határozza meg az alapot, a pénz csak a kifejezési forma
+34	R	Helyes
+35	R	Helyes
+36	X	A személyzet rendelkezésre bocsátása mentes, nem a nyilvántartás
+37	X	Adatot köteles bejelenteni, nem adót
+38	X	A fuvarozás a mentes, nem a Közösség
+39	R	Helyes
+40	R	Helyes
+41	X	Az okmány bemutatása a kötelezettség, nem maga az okmány mint tárgy
+42	X	A különbözet határozza meg az alapot, a pénz csak a kifejezési forma
+43	X	A termékértékesítés mentes, nem a viszonteladó személye
+44	X	A befektetési arany értékesítése/beszerzése mentes, nem maga az arany
+45	R	Helyes
+46	R	Helyes
+47	X	A megszerzett bevétel egy része a jövedelem, nem maga az értékpapír

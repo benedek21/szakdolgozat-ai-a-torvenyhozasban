@@ -1,0 +1,87 @@
+# Vak minta: 40 RELATED él a 218-ből, kgcooc-v1, hatályállapot 2026-11-02, seed 20261102.
+# Pontozás a cooc_*_scores.txt-be, a kulcs megnyitása ELŐTT. Soronként: R / H / X
+#   R = az idézett egység a két fogalom között tartalmi összefüggést mond ki: nem csak egy
+#       felsorolásban állnak egymás mellett, és egyik sem egy harmadik fogalom kifejezésének része
+#   H = határeset (nem számít helyesnek)    X = hibás
+# Az él irány és típus nélküli. Küszöb: >= 70% R.
+
+1. [AFA 239. § (3)] Adókötelessé tétel — befektetési arany
+     «A harmadik fél (1) bekezdésben említett választásához mindaddig kötve van, ameddig a befektetési aranyat értékesítő fél a befektetési arany értékesítésére az adókötelessé tételt alkalmazza»
+2. [SZJA 105. § (1)] bejegyzett magánalapítvány — Magánalapítvány
+     «… alpontját és 1. számú melléklet 7.26. pontja a) alpontját az e rendelkezések hatálybalépését követően létrejött bizalmi vagyonkezelési jogviszony és olyan magánalapítvány esetében kell alkalmazni, amelynek bejegyzését e rendelkezések hatálybalépését követően kezdeményezték (a továbbiakban: bejegyzett magánalapítvány)»
+3. [AFA 80. § (1) a)] Adó megállapítása — előleg
+     «… beszerzése esetében, ha az adó alapja külföldi pénznemben kifejezett, a forintra történő átszámításhoz azt a (2) bekezdésben meghatározott árfolyamot kell alkalmazni, amely termék Közösségen belüli beszerzése, illetőleg előleg fizetése esetében, valamint a 60. §-ban említett esetekben a fizetendő adó megállapításakor»
+4. [AFA 216. § a)] Adó alapja — régiség
+     «Használt ingóság, műalkotás, gyűjteménydarab vagy régiség viszonteladó általi értékesítése esetében az adó alapjának megállapítására a 217. § alkalmazandó, feltéve, hogy a viszonteladó részére az előzőekben felsorolt termékeket a Közösség területéről a következők bármelyike értékesítette: nem adóalany személy, szervez…»
+5. [SZJA 65/C. § (1)] eszközértéknövekmény — vagyonátadás
+     «…sa, magánalapítvány részére történő tulajdonba adása (a továbbiakban együtt: vagyonátadás) esetén az e törvény szerinti ellenérték fejében történő átruházás (értékesítés) jövedelemmegállapítási szabályai szerint kiszámított nem realizált eszközérték-növekményt (a továbbiakban: eszközértéknövekmény) meg kell állapítani»
+6. [SZJA 3. § 93. a)] Biztosító szolgáltatása — Életbiztosítás
+     «93.Nyugdíjbiztosítás: az olyan életbiztosítás, ahol a 44/C. § (8) bekezdése szerinti visszafizetési kötelezettség összegével csökkentett biztosítói teljesíté … zerződés egész tartama alatt az a biztosított jogosult, akire a nyugdíjbiztosítási szerződést megkötötték, és a biztosító szolgáltatását a biztosított halála»
+7. [SZJA 49/B. § (18) a)] Az egyéni vállalkozó adózása — kisvállalkozói kedvezmény
+     «Az egyéni vállalkozó adózás utáni jövedelme egyenlő a (8) bekezdés a) pontjában említett (1)–(7) bekezdés szerint – a bekezdés további rendelkezése alapján a külföldi telephelynek betudható rész nélkül – megállapított vállalkozói adóalap és a kisvállalkozói kedvezmény együttes összegével, csökkentve a (9)–(11) bekezdé…»
+8. [AFA 71. § (1) d)] Adó alapja — visszaváltási díj
+     «Termék értékesítése, szolgáltatás nyújtása esetében az adó alapjába nem tartozik bele: a XVII/A. fejezet szerinti visszaváltási díj»
+9. [AFA 9. § (2) b)] pénz — pénzhelyettesítő eszköz
+     «Az (1) bekezdésben említett birtokba vehető dolog: nem foglalja magában a pénzt, a készpénz-helyettesítő fizetési eszközt, a pénzhelyettesítő eszközt, valamint – az a) pontban említett kivétellel – az értékpapírt»
+10. [SZJA 3. § 83.] Kiküldetési rendelvény — Költségtérítés
+     «…iküldetési rendelvény: a kifizető által két példányban kiállított bizonylat, amely tartalmazza a magánszemély nevét, adóazonosító jelét, a gépjármű gyártmányának, típusának megnevezését, forgalmi rendszámát, a hivatali, üzleti utazás(ok) célját, időtartamát, útvonalát, a futásteljesítményt, az utazás költségtérítését…»
+11. [SZJA 49/B. § (6) c) ca)] Alapkutatás — Beruházási költség
+     «…– csökkenthető: az egyéni vállalkozó saját tevékenységi körében végzett alapkutatás, alkalmazott kutatás vagy kísérleti fejlesztés folytatása érdekében felm …  az egyéni vállalkozó választása szerint, ha a kiadást az adóévben beruházási költségként számolta el – a kísérleti fejlesztésre fordított – alapnyilvántart…»
+12. [AFA 183/C. § (1)] fizetés — kedvezményezett
+     «A pénzforgalmi szolgáltató nyilvántartást vezet az általa nyújtott pénzforgalmi szolgáltatás vonatkozásában a kedvezményezettekről és a fizetésekről»
+13. [SZJA 3. § 93. a)] Biztosító szolgáltatása — Nyugdíjbiztosítás
+     «93.Nyugdíjbiztosítás: az olyan életbiztosítás, ahol a 44/C. § (8) bekezdése szerinti visszafizetési kötelezettség összegével csökkentett biztosítói teljesíté … zerződés egész tartama alatt az a biztosított jogosult, akire a nyugdíjbiztosítási szerződést megkötötték, és a biztosító szolgáltatását a biztosított halála»
+14. [SZJA 77/A. § (5)] Egyéb jövedelem — Munkaviszonyból származó jövedelem
+     «…sárlása esetén – akkor is, ha erre átalakulás, egyesülés, szétválás, jogutód nélküli megszűnés keretében kerül sor – munkaviszonyból származó jövedelemnek (a munkavállaló örökösénél egyéb jövedelemnek) minősül a magánszemély által az említett jogügylet révén megszerzett bevételnek az a része, amely meghaladja az érté…»
+15. [SZJA 29/D. § (2) a)] A négy vagy több gyermeket nevelő anyák kedvezménye — Munkaviszonyból származó jövedelem
+     «A négy vagy több gyermeket nevelő anyák kedvezménye a kedvezményre jogosult által a jogosultsági időszakban megszerzett (munkaviszonyból származó jövedelem esetében a jogosultsági időszakra elszámolt), összevont adóalapba tartozó e törvény szerint bérnek minősülő jövedelme [3. § 21. pont]»
+16. [SZJA 3. § 93. d)] Biztosító teljesítése — Nem csökkenő összegű járadékszolgáltatás
+     «…dése szerinti visszafizetési kötelezettség összegével csökkentett biztosítói teljesítésre – a haláleseti szolgáltatást kivéve – a nyugdíjbiztosítási szerződ … gkárosodását, valamint kivéve, ha a biztosító teljesítése nem csökkenő összegű járadékszolgáltatás és a járadékszolgáltatást a szerződés létrejöttétől számí…»
+17. [AFA 229. § a)] Adó alapja — nyilvános árverés szervezője
+     «Használt ingóság, műalkotás, gyűjteménydarab vagy régiség nyilvános árverés szervezője általi értékesítése esetében az adó alapjának megállapítására a 231. § alkalmazandó, feltéve, hogy a nyilvános árverés szervezőjének megbízója a következők bármelyike: nem adóalany személy, szervezet»
+18. [AFA 257/G. § (3)] e-nyugta — e-pénztárgép
+     «…a szerinti termékértékesítésekről, szolgáltatásnyújtásokról kiállított, kibocsátott nyugtákról – kivéve a pénztárgéppel kiállított nyugtákat –, e-nyugtákról, e-pénztárgéppel kiállított számlákról, továbbá az azokkal egy tekintet alá eső okiratokról az adatszolgáltatást a 11. számú mellékletben foglaltak szerint telje…»
+19. [SZJA 29/H. § (2)] A 30 év alatti anyák kedvezménye — A négy vagy több gyermeket nevelő anyák kedvezménye
+     «Amennyiben a gyermeket nevelő anya jogosultsága a négy vagy több gyermeket nevelő anyák kedvezményére, a három gyermeket nevelő anyák kedvezményére, a két gyermeket nevelő anyák kedvezményére vagy a 30 év alatti anyák kedvezményére több egymást követően érvényesíthető jogcímen az év egészében fennáll, a kedvezményt az…»
+20. [SZJA 49/B. § (6) c) ca)] Alapkutatás — Kísérleti fejlesztés
+     «…l növelt vállalkozói bevétel – legfeljebb annak mértékéig – csökkenthető: az egyéni vállalkozó saját tevékenységi körében végzett alapkutatás, alkalmazott kutatás vagy kísérleti fejlesztés folytatása érdekében felmerült kiadásból – ide nem értve a társasági adóról és az osztalékadóról szóló törvény szerinti belföldi …»
+21. [AFA 99. § (1) b)] külföldi utas — úti okmány
+     «… ha a beszerző külföldi utas, és az értékesített termék vagy termékek (e § alkalmazásában a továbbiakban együtt: termék) a külföldi utas személyi vagy útipoggyászának részét képezik, a 98. § (1) bekezdése szerinti adómentesség alkalmazásához szükséges az is, hogy a külföldi utas érvényes úti okmányával vagy személye …»
+22. [AFA 6. § (4) a)] személy, szervezet — új közlekedési eszköz
+     «…minőségben eljáró, az 5. § (1) bekezdése értelmében jogképes személy vagy szervezet (a továbbiakban együtt: személy, szervezet) belföldön küldeményként feladott vagy belföldről fuvarozott új közlekedési eszközt értékesít belföldön kívülre, de – a beszerző nevére szóló rendeltetéssel – a Közösség területére, független…»
+23. [AFA 209. § (1)] előleg — utazásszervező
+     «Az utazásszervező által jóváírt, kézhez vett előleget úgy kell tekinteni, mint amely rendre az általa számított árrésnek megfelelő részt is arányosan tartalmazza»
+24. [SZJA 28. § (17) a)] adóköteles kifizetés — Nyugdíj-előtakarékossági számla
+     «A nyugdíj-előtakarékossági számláról adómentes nyugdíjszolgáltatásnak nem minősülő kifizetés (juttatás), átutalás, átvezetés (a továbbiakban együtt: adóköteles kifizetés) esetén egyéb jövedelem (kivéve, ha külön rendelkezés szerint nem kell megállapítani) a nyugdíj-előtakarékossági számlán lévő, e szolgáltatás értékén…»
+25. [SZJA 77/C. § (1) b)] Befektetési szolgáltató — program
+     «…ly által értékpapír formájában megszerzett vagyoni érték, ha a program szervezője vagy a kibocsátó az értékpapírt a közvetlen átadás (birtokba adás) helyett a munkavállalói értékpapírjuttatási program nyilvántartásában megjelölt befektetési szolgáltatónál, vagy – ha a kibocsátó külföldi székhelyű jogi személy, egyéb …»
+26. [SZJA 66. § (1) a) ag)] kezelt vagyon — Vagyonrendelő
+     «…rint más jövedelem megállapításánál kell figyelembe venni) osztalék a bizalmi vagyonkezelési jogviszony keretében kezelt vagyon, magánalapítványi vagyon induló tőkéje értékének terhére nem a vagyonrendelő, alapító (csatlakozó) által átadott vagyonelemmel azonos megjelenési formában juttatott bevétel, a vagyonkezelő, …»
+27. [SZJA 3. § 93. a)] Biztosító szolgáltatása — Biztosító teljesítése
+     «… § (8) bekezdése szerinti visszafizetési kötelezettség összegével csökkentett biztosítói teljesítésre – a haláleseti szolgáltatást kivéve – a nyugdíjbiztosítási szerződés egész tartama alatt az a biztosított jogosult, akire a nyugdíjbiztosítási szerződést megkötötték, és a biztosító szolgáltatását a biztosított halála»
+28. [AFA 244. § (2) b)] elismert harmadik állam — elismert harmadik államban letelepedett adóalany
+     «…emzetközi megállapodást kötött (a továbbiakban együtt: elismert harmadik állam), gazdasági célú letelepedés hiányában pedig lakóhelye vagy szokásos tartózkodási helye van elismert harmadik államban (a továbbiakban: elismert harmadik államban letelepedett adóalany) [e fejezet alkalmazásában – eltérő rendelkezés hiányá…»
+29. [SZJA 77/C. § (1) b)] Befektetési szolgáltató — külföldi befektetési szolgáltató
+     «…lt befektetési szolgáltatónál, vagy – ha a kibocsátó külföldi székhelyű jogi személy, egyéb szervezet – bármely EGT-államban, illetve a Gazdasági Együttműködési és Fejlesztési Szervezet (OECD) tagországában működő, a külföldi jog szerinti befektetési szolgáltatónál (a továbbiakban: külföldi befektetési szolgáltató) a…»
+30. [SZJA 11. § (5)] A három gyermeket nevelő anyák kedvezménye — A két gyermeket nevelő anyák kedvezménye
+     «A két gyermeket nevelő anyák kedvezményét, a három gyermeket nevelő anyák kedvezményét vagy a négy vagy több gyermeket nevelő anyák kedvezményét érvényesítő egyébként a Tbj. szerint saját jogú nyugdíjasnak minősülő magánszemély a kedvezmény alapba tartozó jövedelmeiről bevallást kizárólag akkor ad be, ha a kedvezményr…»
+31. [SZJA 31. § ] Az adó mértéke — számított adó
+     «Az összevont adóalap adóját az adó mértékével megállapított számított adóból (a továbbiakban: számított adó) a 32–33. § rendelkezéseinek figyelembevételével kell meghatározni»
+32. [SZJA 9. § (3a)] Adóköteles biztosítási díj — Kockázati biztosítás
+     «…a biztosítás szerződésmódosítás időpontjáig – kockázati biztosítás esetében az aktuális biztosítási évben – megfizetett díja a szerződés módosításának időpontjában – tekintettel az 1. számú melléklet rendelkezéseire is – egy összegben minősül adóköteles biztosítási díjnak a biztosított magánszemélynél, azzal, hogy ne…»
+33. [AFA 253/H. § (6)] termék Közösségen belüli távértékesítése — uniós különös szabályozás
+     «…ásba vette, az adóalany termék Közösségen belüli távértékesítésére vonatkozó adókötelezettségére törvény rendelkezéseit az e fejezetben meghatározott eltérésekkel, valamint az Európai Unió általános hatályú, közvetlenül alkalmazandó jogi aktusaira tekintettel kell alkalmazni (a továbbiakban: uniós különös szabályozás)»
+34. [SZJA 77/C. § (8) a)] Munkaviszonyból származó jövedelem — program
+     «A magánszemély által megszerzett munkaviszonyból származó jövedelemnek (a kötelező tartási időszak kezdő napján a program szervezője vezető tisztségviselőjének minősülő magánszemély esetében munkaviszonyból származó jövedelemnek nem minősülő nem önálló tevékenységből származó jövedelemnek), a magánszemély halála eseté…»
+35. [SZJA 65. § (1) d)] Biztosító teljesítése — Kamatjövedelem
+     «Kamatjövedelemnek minősülnek – figyelemmel a (3)–(3b) és az (5)–(6a) bekezdés rendelkezéseire is – a következők: a biztosítói teljesítésből – kivéve, ha a biztosító teljesítése az 1. számú melléklet 6. pont 6.6. alpontja szerint adómentes vagy e törvény más rendelkezése alapján minősül adóköteles jövedelemnek – a befi…»
+36. [AFA 249. § (3)] adó-visszatéríttetési kérelem — elismert harmadik államban letelepedett adóalany
+     «Az elismert harmadik államban letelepedett adóalany az adó-visszatéríttetési kérelmet közvetlenül az állami adóhatósághoz nyújtja be»
+37. [AFA 24. § (1)] Szerződés — Termék importja
+     «Termék importja: olyan terméknek a Közösség területére történő behozatala vagy egyéb módon való bejuttatása, amely – az Európai Közösséget létrehozó Szerződés (a továbbiakban: Szerződés) 24. cikkének értelmében – nincs szabad forgalomban»
+38. [SZJA 29/A. § (3) a) aa)] Családi kedvezmény — Családi pótlék
+     «A családi kedvezmény érvényesítésére jogosult az a magánszemély, aki gyermekre tekintettel családi pótlékra jogosult, továbbá a jogosulttal közös háztartásban élő, családi pótlékra nem jogosult házastársa, azonban nem minősül jogosultnak az a magánszemély, aki a családi pótlékot gyermekotthon vezetőjeként a gyermekott…»
+39. [AFA 74. § (1)] Adó alapja — Termék importja
+     «Termék importja esetében az adó alapja az importált terméknek a teljesítéskor hatályos vámjogi rendelkezések szerint megállapított vámértéke»
+40. [SZJA 48. § (4) b)] Az első házasok kedvezménye — Személyi kedvezmény
+     «…ermeket nevelő anyák kedvezménye, a két gyermeket nevelő anyák kedvezménye, a 30 év alatti anyák kedvezménye, a családi kedvezmény, az első házasok kedvezménye vagy a személyi kedvezmény érvényesítését jogalap nélkül kérte, aminek következtében utóbb befizetési különbözet mutatkozik, a befizetési különbözet 12 százal…»

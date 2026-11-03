@@ -1,0 +1,4 @@
+{"law_id": 1, "section_number": "1. §", "window_index": 0, "error": "ValueError: nincs ervenyes entitas (szovegben nem szerepelt: 0, rossz tipus: 0)", "window_chars": 143}
+{"law_id": 1, "section_number": "2. §", "window_index": 0, "error": "ValueError: nincs ervenyes entitas (szovegben nem szerepelt: 0, rossz tipus: 0)", "window_chars": 321}
+{"law_id": 1, "section_number": "3. §", "window_index": 0, "error": "ValueError: nincs ervenyes entitas (szovegben nem szerepelt: 0, rossz tipus: 0)", "window_chars": 195}
+{"law_id": 1, "section_number": "5. §", "window_index": 0, "error": "JSONDecodeError: Unterminated string starting at: line 120 column 14 (char 2893)", "window_chars": 956}

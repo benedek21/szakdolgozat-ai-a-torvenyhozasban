@@ -1,0 +1,41 @@
+i	src	dst	topic	section	path	count	pmi	pmi_rank	n_sections
+1	concept:AFA:adóköteles tétel	concept:AFA:befektetés arany	AFA	239. §	(3)	2	1.773930e-03	199	2
+2	concept:SZJA:bejegyzet magánalapítvány	concept:SZJA:magánalapítvány	SZJA	105. §	(1)	3	2.296237e-03	150	1
+3	concept:AFA:adó megállapítás	concept:AFA:előleg	AFA	80. §	(1) a)	3	1.733675e-03	208	2
+4	concept:AFA:adó alap	concept:AFA:régiség	AFA	216. §	a)	8	4.708437e-03	63	2
+5	concept:SZJA:eszközértéknövekmény	concept:SZJA:vagyonátadás	SZJA	65/C. §	(1)	2	2.122891e-03	162	1
+6	concept:SZJA:biztosító szolgáltatás	concept:SZJA:életbiztosítás	SZJA	3. §	93. a)	4	4.334030e-03	76	1
+7	concept:SZJA:az egyén vállalkozó adózás	concept:SZJA:kisvállalkozó kedvezmény	SZJA	49/B. §	(18) a)	2	1.867399e-03	188	1
+8	concept:AFA:adó alap	concept:AFA:visszaváltás díj	AFA	71. §	(1) d)	3	1.900450e-03	181	3
+9	concept:AFA:pénz	concept:AFA:pénzhelyettesítő eszköz	AFA	9. §	(2) b)	8	6.867570e-03	33	6
+10	concept:SZJA:kiküldetés rendelvény	concept:SZJA:költségtérítés	SZJA	3. §	83.	2	1.873816e-03	185	2
+11	concept:SZJA:alapkutatás	concept:SZJA:beruházás költség	SZJA	49/B. §	(6) c) ca)	2	1.837062e-03	190	1
+12	concept:AFA:fizetés	concept:AFA:kedvezményezet	AFA	183/C. §	(1)	5	2.835221e-03	123	2
+13	concept:SZJA:biztosító szolgáltatás	concept:SZJA:nyugdíjbiztosítás	SZJA	3. §	93. a)	4	3.270389e-03	107	1
+14	concept:SZJA:egyéb jövedel	concept:SZJA:munkaviszony származó jövedel	SZJA	77/A. §	(5)	10	5.955452e-03	37	2
+15	concept:SZJA:a négy vagy több gyerm nevelő anya kedvezmény	concept:SZJA:munkaviszony származó jövedel	SZJA	29/D. §	(2) a)	8	6.011161e-03	36	1
+16	concept:SZJA:biztosító teljesítés	concept:SZJA:nem csökkenő összegű járadékszolgáltatás	SZJA	3. §	93. d)	2	1.988910e-03	171	1
+17	concept:AFA:adó alap	concept:AFA:nyilvános árverés szervező	AFA	229. §	a)	6	3.294510e-03	106	2
+18	concept:AFA:e-nyugt	concept:AFA:e-pénztárgép	AFA	257/G. §	(3)	3	2.965338e-03	120	3
+19	concept:SZJA:a 30 év alatt anya kedvezmény	concept:SZJA:a négy vagy több gyerm nevelő anya kedvezmény	SZJA	29/H. §	(2)	5	4.355003e-03	74	3
+20	concept:SZJA:alapkutatás	concept:SZJA:kísérlet fejlesztés	SZJA	49/B. §	(6) c) ca)	2	2.446995e-03	144	1
+21	concept:AFA:külföld utas	concept:AFA:út okmány	AFA	99. §	(1) b)	5	4.927609e-03	55	1
+22	concept:AFA:személy szervez	concept:AFA:új közlekedés eszköz	AFA	6. §	(4) a)	4	2.086256e-03	163	4
+23	concept:AFA:előleg	concept:AFA:utazásszervező	AFA	209. §	(1)	4	2.818628e-03	124	3
+24	concept:SZJA:adóköteles kifizetés	concept:SZJA:nyugdíj-előtakarékosság száml	SZJA	28. §	(17) a)	5	4.700898e-03	64	2
+25	concept:SZJA:befektetés szolgáltató	concept:SZJA:progr	SZJA	77/C. §	(1) b)	5	1.976018e-03	172	1
+26	concept:SZJA:kezel vagy	concept:SZJA:vagyonrendelő	SZJA	66. §	(1) a) ag)	4	3.182141e-03	109	3
+27	concept:SZJA:biztosító szolgáltatás	concept:SZJA:biztosító teljesítés	SZJA	3. §	93. a)	4	3.709857e-03	89	1
+28	concept:AFA:elismer harmad áll	concept:AFA:elismer harmad áll letelepedet adóalany	AFA	244. §	(2) b)	2	1.893848e-03	183	2
+29	concept:SZJA:befektetés szolgáltató	concept:SZJA:külföld befektetés szolgáltató	SZJA	77/C. §	(1) b)	3	2.164080e-03	159	1
+30	concept:SZJA:a hár gyerm nevelő anya kedvezmény	concept:SZJA:a ké gyerm nevelő anya kedvezmény	SZJA	11. §	(5)	11	1.109214e-02	13	5
+31	concept:SZJA:az adó mérte	concept:SZJA:számítot adó	SZJA	31. §		2	1.922600e-03	180	2
+32	concept:SZJA:adóköteles biztosítás díj	concept:SZJA:kockázat biztosítás	SZJA	9. §	(3a)	2	1.759867e-03	202	2
+33	concept:AFA:terme közösség belül távértékesítés	concept:AFA:uniós különös szabályozás	AFA	253/H. §	(6)	5	2.996403e-03	118	4
+34	concept:SZJA:munkaviszony származó jövedel	concept:SZJA:progr	SZJA	77/C. §	(8) a)	9	4.956710e-03	52	1
+35	concept:SZJA:biztosító teljesítés	concept:SZJA:kamatjövedel	SZJA	65. §	(1) d)	4	2.544341e-03	138	1
+36	concept:AFA:adó-visszatéríttetés kérel	concept:AFA:elismer harmad áll letelepedet adóalany	AFA	249. §	(3)	3	1.796500e-03	198	3
+37	concept:AFA:szerződés	concept:AFA:terme import	AFA	24. §	(1)	7	3.458591e-03	103	4
+38	concept:SZJA:család kedvezmény	concept:SZJA:család pótle	SZJA	29/A. §	(3) a) aa)	7	4.664402e-03	66	2
+39	concept:AFA:adó alap	concept:AFA:terme import	AFA	74. §	(1)	6	2.172933e-03	155	3
+40	concept:SZJA:az első házas kedvezmény	concept:SZJA:személy kedvezmény	SZJA	48. §	(4) b)	2	1.820113e-03	195	2
