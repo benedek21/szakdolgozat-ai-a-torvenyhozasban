@@ -259,14 +259,9 @@ class KGBuilder:
             for k, (upper, total) in lx.proper_noun_concepts(items, (s["content"] for s in secs)).items():
                 self.nodes[k]["props"].update(case_sensitive=True, upper_mid_sentence=[upper, total])
 
-    def _matcher_for(self, topic):
-        # a kg_rag ugyanezt építi, de külső jogszabály nélkül
-        items = lx.law_wide_concepts(self.nodes, topic)
-        items += [(k, n["label"]) for k, n in self.nodes.items() if n["type"] == "external_act"]
-        return lx.matcher_from_nodes(items, self.nodes)
-
     def _mentions(self, by_law):
-        self._matchers = {t: self._matcher_for(t) for t in by_law}
+        # a kg_rag ugyanezt építi, de külső jogszabály nélkül
+        self._matchers = {t: kc.matcher_for(self.nodes, t) for t in by_law}
         df = Counter()
         n_docs = defaultdict(int)
         for topic, secs in by_law.items():

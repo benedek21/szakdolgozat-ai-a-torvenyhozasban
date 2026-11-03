@@ -40,6 +40,15 @@ def params():
 
 # ------------------------------------------------------------ egységenkénti fogalmak
 
+def matcher_for(nodes, topic):
+    """Az egységbontás illesztője: a téma törvényszintű fogalmai és minden külső jogszabály (ezek csak a
+    beágyazás-szűréshez kellenek). A kg_build és a kg_relations (kgrel-v2) is ezt használja, így a
+    RELATED élek egységei a DB-ből betöltött csomópontokból újra előállnak."""
+    items = lx.law_wide_concepts(nodes, topic)
+    items += [(k, n["label"]) for k, n in nodes.items() if n["type"] == "external_act"]
+    return lx.matcher_from_nodes(items, nodes)
+
+
 def unit_concepts(text, matcher):
     """Egység szövege → {kulcs: (kezdő, záró)} az első nem beágyazott előfordulással.
 

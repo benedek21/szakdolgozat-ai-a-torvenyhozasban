@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-LLM_MODEL = "qwen2.5:7b"
+LLM_MODEL = os.getenv("JUDGE_MODEL", "qwen2.5:7b")    # bíró; cseréje előtt bírók összevetése kell (munkanapló)
 
 # NLI Model neve
 NLI_MODEL_NAME = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
@@ -96,6 +96,20 @@ def _judge_num_ctx(prompt: str):
         return None
     return max(JUDGE_NUM_CTX_MIN, needed)
 
+_judge_caps = None
+
+def _judge_thinks():
+    # gondolkodó bírónál (qwen3.x) a gondolkodást kikapcsoljuk: a JSON-formátummal együtt lassú és csonkol;
+    # a nem gondolkodó modellnek (qwen2.5) a think kulcs nem megy el, így a kérés változatlan
+    global _judge_caps
+    if _judge_caps is None:
+        try:
+            r = requests.post(f"{OLLAMA_HOST}/api/show", json={"model": LLM_MODEL}, timeout=30)
+            _judge_caps = r.json().get("capabilities") or []
+        except (requests.RequestException, ValueError):
+            _judge_caps = []
+    return "thinking" in _judge_caps
+
 def ask_llm_json(prompt: str):
     # chain-of-thought és strukturált JSON kimenet kérése az LLM-től
     # hiba esetén None-t ad vissza
@@ -104,24 +118,23 @@ def ask_llm_json(prompt: str):
         print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, "
               f"max num_ctx {JUDGE_NUM_CTX_MAX})")
         return None
+    body = {
+        "model": LLM_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "format": "json",
+        "options": {
+            "temperature": 0.0,
+            "seed": 42,
+            "top_k": 1,
+            "num_predict": JUDGE_NUM_PREDICT,
+            "num_ctx": num_ctx
+        }
+    }
+    if _judge_thinks():
+        body["think"] = False
     try:
-        response = requests.post(
-            f"{OLLAMA_HOST}/api/generate",
-            json={
-                "model": LLM_MODEL,
-                "prompt": prompt,
-                "stream": False,
-                "format": "json",
-                "options": {
-                    "temperature": 0.0,
-                    "seed": 42,
-                    "top_k": 1,
-                    "num_predict": JUDGE_NUM_PREDICT,
-                    "num_ctx": num_ctx
-                }
-            },
-            timeout=300
-        )
+        response = requests.post(f"{OLLAMA_HOST}/api/generate", json=body, timeout=300)
         response.raise_for_status()
         data = response.json()
         result_text = (data.get("response") or "{}").strip()
