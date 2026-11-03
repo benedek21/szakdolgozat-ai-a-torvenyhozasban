@@ -27,7 +27,6 @@ KG_MAX_RELATIONS = 8
 KG_MAX_SECONDARY = 3             # hálózaton kívüli RELATED-szomszédok (PMI szerint), csak definíció-sort hoznak
 KG_CHAR_BUDGET = 8000            # a gráf által hozzáadott szöveg plafonja (a hígulás ellen)
 KG_AUX_SHARE = 0.30              # definíciók + tények + kapcsolatok max. aránya a KG-kereten belül
-KG_MENTION_MAX_DF_RATIO = lx.HUB_MAX_DF_RATIO   # ennél gyakoribb fogalom említései nem hoznak jelöltet
 
 W_ABOUT = 3.0
 W_MENTION = 1.0
@@ -47,7 +46,6 @@ KG_VARIANT_TYPES = {
     "no_typed": frozenset({"RELATED"}),
     "no_concept_edges": frozenset(),
 }
-KG_VARIANT = "full"
 
 def is_concept_edge(e, nodes):
     # a "PART_OF" név a szerkezeti éleken (szakasz → fejezet → törvény) is szerepel, ezért a végpontoknak
@@ -59,7 +57,7 @@ def is_concept_edge(e, nodes):
 # ------------------------------------------------------------ memóriaindex
 
 class KGIndex:
-    """Egy kg_runs futás teljes gráfja memóriában (~1 100 csomópont, ~6 000 él)."""
+    """Egy kg_runs futás teljes gráfja memóriában (run 2: 1 214 csomópont)."""
 
     def __init__(self, nodes, edges, run_id=None, snapshot_date=None):
         self.run_id, self.snapshot_date = run_id, snapshot_date
@@ -76,17 +74,12 @@ class KGIndex:
         self.sections_per_topic = defaultdict(int)
         for k, n in self.nodes.items():
             if n["type"] == "section":
-                self.sections_per_topic[k.split(":")[1]] += 1
-        self.topic_of_name = {n["label"]: k.split(":")[1] for k, n in self.nodes.items() if n["type"] == "law"}
+                self.sections_per_topic[lx.key_topic(k)] += 1
+        self.topic_of_name = {n["label"]: lx.key_topic(k) for k, n in self.nodes.items() if n["type"] == "law"}
         self.max_idf = max((n["props"].get("idf", 0) for n in self.nodes.values()
                             if n["type"] == "concept"), default=1.0) or 1.0
-        self._matchers = {}
-        for topic in self.sections_per_topic:
-            items = [(k, n["label"]) for k, n in self.nodes.items()
-                     if n["type"] == "concept" and k.startswith(f"concept:{topic}:")
-                     and any(s not in ("section", "paragraph") for s in n["props"].get("scopes", []))]
-            self._matchers[topic] = lx.ConceptMatcher(
-                items, {k for k, _ in items if self.nodes[k]["props"].get("case_sensitive")})
+        self._matchers = {t: lx.matcher_from_nodes(lx.law_wide_concepts(self.nodes, t), self.nodes)
+                          for t in self.sections_per_topic}
 
     # --- fogalom-illesztés
     def link_lexical(self, query, topic=None):
@@ -109,9 +102,7 @@ class KGIndex:
         return self.nodes[key]["props"].get("idf", 0) / self.max_idf
 
     def _too_generic(self, key):
-        n = self.nodes[key]
-        topic = key.split(":")[1]
-        return n["props"].get("df", 0) > KG_MENTION_MAX_DF_RATIO * max(1, self.sections_per_topic[topic])
+        return lx.is_hub(self.nodes[key]["props"].get("df", 0), self.sections_per_topic[lx.key_topic(key)])
 
     # --- fogalom–fogalom élek
     @staticmethod
@@ -166,7 +157,7 @@ class KGIndex:
         secondary = set()
         for ck, w, _via in linked:
             label = self.nodes[ck]["label"]
-            topic = ck.split(":")[1]
+            topic = lx.key_topic(ck)
             spec = self.specificity(ck)
             for e in self.inc[ck]:
                 scanned += 1
@@ -186,7 +177,7 @@ class KGIndex:
         weight = {ck: w for ck, w, _via in linked}
         inside, outside = self.concept_links(weight, types)
         for e in inside:
-            topic = e["src"].split(":")[1]
+            topic = lx.key_topic(e["src"])
             a, b = self.nodes[e["src"]]["label"], self.nodes[e["dst"]]["label"]
             secs = (e.get("props") or {}).get("sections") or [e["source_section_number"]]
             scanned += 1
@@ -237,7 +228,7 @@ class KGIndex:
                 if key in seen:
                     continue
                 seen.add(key)
-                topic = ck.split(":")[1]
+                topic = lx.key_topic(ck)
                 sk = f"section:{topic}:{e['source_section_number']}"
                 if allowed_sections is not None and sk not in allowed_sections:
                     continue
@@ -379,11 +370,11 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
               char_budget=KG_CHAR_BUDGET, variant=None):
     """seeds: a rerank sorai. Vissza: (gráfból hozott sorok, stats).
 
-    variant: KG_VARIANT_TYPES kulcsa; None esetén a modulszintű KG_VARIANT.
+    variant: KG_VARIANT_TYPES kulcsa (rag.retrieve kg_variant), None esetén "full".
     """
     if target_date is None:
         target_date = datetime.date.today()
-    variant = variant or KG_VARIANT
+    variant = variant or "full"
     types = KG_VARIANT_TYPES[variant]
     stats = {"used": False, "fallback_rerank": False, "ranking": "kg_score", "kg_variant": variant,
              "seed_count": len(seeds), "char_budget": char_budget, "chars_used": 0}
@@ -413,7 +404,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     seed_keys = [f"section:{idx.topic_of_name[row[0]]}:{row[3]}" for row in seeds if row[0] in idx.topic_of_name]
     candidates, secondary, scanned = idx.expand(seed_keys, linked, types)
     if topic:
-        candidates = [c for c in candidates if c[0].split(":")[1] == topic]
+        candidates = [c for c in candidates if lx.key_topic(c[0]) == topic]
     stats.update(edges_scanned=scanned, neighbours_found=len(candidates))
 
     concept_keys = [k for k, _, _ in linked]
@@ -432,7 +423,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     top = candidates[:KG_MAX_SECTIONS]
     facts = idx.facts(concept_keys, seed_set | {s for s, _, _ in top})[:KG_MAX_FACTS]
     want = {_split_key(s) for s, _, _ in top}
-    want |= {(ck.split(":")[1], def_sec) for ck, def_sec, _ in defs}
+    want |= {(lx.key_topic(ck), def_sec) for ck, def_sec, _ in defs}
     want |= {_split_key(s) for s, _ in facts}
     want |= {_split_key(r["section"]) for r in rels}
     versions = _section_versions(cursor, sorted(want), target_date)
@@ -472,7 +463,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
 
     # a statsban a ténylegesen kontextusba került sorok száma szerepel, nem a tervezetté
     limit = used + aux_budget
-    n_defs = sum(emit((ck.split(":")[1], def_sec), text, limit) for ck, def_sec, text in defs)
+    n_defs = sum(emit((lx.key_topic(ck), def_sec), text, limit) for ck, def_sec, text in defs)
     n_facts = sum(emit(_split_key(sk), text, limit) for sk, text in facts)
     # forrásszakaszonként egy sor, a csoportok a rangsor szerinti első előfordulás sorrendjében
     by_sec = defaultdict(list)

@@ -56,16 +56,16 @@ def get_nli():
 def ollama_unload():
     # minden betöltött Ollama-modell azonnali kiürítése (keep_alive 0), majd várakozás, amíg a VRAM felszabadul
     names = [m["name"] for m in requests.get(f"{OLLAMA_HOST}/api/ps", timeout=10).json().get("models", [])]
+    if not names:
+        return names
     for name in names:
         requests.post(f"{OLLAMA_HOST}/api/generate", json={"model": name, "keep_alive": 0}, timeout=60)
     deadline = time.time() + OLLAMA_UNLOAD_TIMEOUT_S
-    while names and time.time() < deadline:
+    while time.time() < deadline:
         if not requests.get(f"{OLLAMA_HOST}/api/ps", timeout=10).json().get("models"):
             return names
         time.sleep(0.5)
-    if names:
-        raise RuntimeError(f"az Ollama {OLLAMA_UNLOAD_TIMEOUT_S} s alatt sem ürült ki: {names}")
-    return names
+    raise RuntimeError(f"az Ollama {OLLAMA_UNLOAD_TIMEOUT_S} s alatt sem ürült ki: {names}")
 
 @contextmanager
 def nli_session():
@@ -206,14 +206,14 @@ def score_groundedness_nli(context: str, answer: str):
         if not sents or not context.strip():
             return None
         windows = context_windows(context, tok)
-        pairs = [(w, s) for s in sents for w in windows]
+        hyps = [tok.decode(tok(s, add_special_tokens=False)["input_ids"][:NLI_HYP_TOKENS]) for s in sents]
+        pairs = [(w, h) for h in hyps for w in windows]
         probs = []
         with nli_session(), torch.no_grad():
             device = next(model.parameters()).device
             for i in range(0, len(pairs), NLI_BATCH):
                 batch = pairs[i:i + NLI_BATCH]
-                hyps = [tok.decode(tok(h, add_special_tokens=False)["input_ids"][:NLI_HYP_TOKENS]) for _, h in batch]
-                enc = tok([p for p, _ in batch], hyps, truncation="only_first", max_length=NLI_MAX_TOKENS,
+                enc = tok([p for p, _ in batch], [h for _, h in batch], truncation="only_first", max_length=NLI_MAX_TOKENS,
                           padding=True, return_tensors="pt").to(device)
                 probs.extend(torch.softmax(model(**enc).logits, dim=-1).tolist())
         e, n, c = labels["entailment"], labels["neutral"], labels["contradiction"]

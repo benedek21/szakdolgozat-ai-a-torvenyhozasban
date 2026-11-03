@@ -370,11 +370,36 @@ def extract_amounts(text):
 # ------------------------------------------------------------------ idf
 
 # hub-fogalom: a törvény szakaszainak ennél nagyobb részében említett ("adó", "Adóalany"); egy helyen
-# definiálva, a kg_rag (KG_MENTION_MAX_DF_RATIO) és a kg_cooccur (hub-kizárás) is ezt használja
+# definiálva (is_hub), a kg_rag (említés-jelölt) és a kg_cooccur (hub-kizárás) is ezt használja
 HUB_MAX_DF_RATIO = 0.10
+
+def is_hub(df, n_sections):
+    return df > HUB_MAX_DF_RATIO * max(1, n_sections)
 
 def idf(df, n_docs):
     return math.log((1 + n_docs) / (1 + df)) + 1.0
+
+
+# ------------------------------------------------- csomópontkulcs, illesztő
+
+def key_topic(key):
+    # "concept:AFA:…", "section:AFA:188. §", "law:AFA" -> "AFA"
+    return key.split(":")[1]
+
+def is_law_wide(props):
+    # a "(e § alkalmazásában a továbbiakban: vagyon)" típusú fogalom csak a saját szakaszában él,
+    # törvényszintű említés-keresésbe nem kerülhet
+    return any(s not in ("section", "paragraph") for s in props.get("scopes", []))
+
+def law_wide_concepts(nodes, topic):
+    """[(kulcs, címke)] a téma törvényszintű fogalmaira; nodes: {kulcs: {"type", "label", "props"}}."""
+    return [(k, n["label"]) for k, n in nodes.items()
+            if n["type"] == "concept" and k.startswith(f"concept:{topic}:") and is_law_wide(n["props"])]
+
+def matcher_from_nodes(items, nodes):
+    # a tulajdonnév-jelölést (case_sensitive) a csomópont hordozza, így a build és a kg_rag ugyanazt az
+    # illesztőt építi fel; a ConceptMatcher indexe rendezett, az items sorrendje nem számít
+    return ConceptMatcher(items, {k for k, _ in items if nodes[k]["props"].get("case_sensitive")})
 
 
 # ---------------------------------------------------------------- önteszt

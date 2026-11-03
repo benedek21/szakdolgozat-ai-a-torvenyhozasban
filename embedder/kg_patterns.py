@@ -22,7 +22,8 @@
 #     fuvarozás"), a fogalom csak jelző, nincs él (not_head);
 #   - a determined_by és az obligation minta kimarad: a valódi meghatározó (vámérték, árrés) és a
 #     kötelezettség tárgya (adatot szolgáltatni) nem fogalom, zárt szókinccsel nem ábrázolható;
-#   - a buildbe csak az ACCEPTED_TYPES típusai kerülnek, a többi csak a riportban látszik.
+#   - a buildbe az ACCEPTED_TYPES típusai és a vak mintán egyenként R-t kapott élek
+#     (kg_out/patterns_verified.tsv) kerülnek, a többi csak a riportban látszik.
 
 import re
 
@@ -30,7 +31,7 @@ import kg_lexicon as lx
 
 PATTERN_VERSION = "kgpat-v2"
 
-# a vak mintán ≥ 80%-ot elért típusok; a kgpat-v1-ből egy sem (2026-11-03), a kgpat-v2 mérés alatt
+# a vak mintán ≥ 80%-ot elért típusok; a kgpat-v1-ből egy sem (2026-11-03), a kgpat-v2-nek nincs független mintája
 ACCEPTED_TYPES = frozenset()
 DROPPED_PATTERNS = frozenset({"determined_by", "obligation"})
 
@@ -40,7 +41,7 @@ RELATION_EDGE_TYPES = frozenset({"APPLIES_TO", "EXEMPTS", "EXCLUDES", "REQUIRES"
                                  "SUBTYPE_OF", "PART_OF", "DETERMINED_BY"})
 
 MAX_ROLE_TOKENS = 12             # ennél hosszabb szereptartomány nem lesz él (a fogalom nem a fej)
-EVIDENCE_CHARS = 320             # = kg_build.MAX_EVIDENCE_CHARS
+EVIDENCE_CHARS = 320             # idézethossz; a kg_build és a kg_cooccur is ezt használja
 
 REASONS = ("no_concept", "multi_concept", "not_head", "empty_span", "too_long", "negation",
            "negation_unclear", "not_nominal", "no_role", "condition", "same_concept")

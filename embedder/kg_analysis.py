@@ -1,7 +1,7 @@
 # A tudásgráf hálózatelemzése (NetworkX): fok, PageRank, betweenness, komponensek,
 # és összevetés a tisztán hivatkozási gráffal (hány komponensre esik a szakaszhalmaz).
 # A csak fogalmakból álló gráf külön riportot kap hubokkal és hubok nélkül (a Microsoft
-# prune_graph remove_ego_nodes megfelelője; hub = kg_rag._too_generic, df / szakaszszám > 0,10).
+# prune_graph remove_ego_nodes megfelelője; hub = lx.is_hub: df / szakaszszám > lx.HUB_MAX_DF_RATIO).
 # Futtatás:
 #   docker compose run --rm embedder python /app/kg_analysis.py            # legutóbbi kész futás, kg_node_metrics-be ír
 #   docker compose run --rm embedder python /app/kg_analysis.py --dry-run  # csak riport
@@ -17,6 +17,7 @@ import networkx as nx
 
 sys.path.insert(0, "/app")
 
+import kg_lexicon as lx
 import kg_rag
 
 DB_URL = os.getenv("DATABASE_URL")
@@ -98,7 +99,7 @@ def section_components(idx, via):
     comps = [c & set(sections) for c in nx.connected_components(g)]
     comps = [c for c in comps if c]
     isolated = sum(1 for c in comps if len(c) == 1)
-    cross = sum(1 for c in comps if len({s.split(":")[1] for s in c}) > 1)
+    cross = sum(1 for c in comps if len({lx.key_topic(s) for s in c}) > 1)
     return {"components": len(comps), "isolated_sections": isolated,
             "largest": max(len(c) for c in comps), "components_spanning_both_laws": cross}
 

@@ -32,14 +32,6 @@ GRAPH_MODES = ("graphrag", "kg")       # ezekben a gráfból jövő sor similari
 REPEATS = 2
 KG_VARIANTS = tuple(kg_rag.KG_VARIANT_TYPES)
 
-OUT_DIR = "/app/eval_out"
-GEN_FILE = os.path.join(OUT_DIR, "generations.json")
-SCORE_JSON = os.path.join(OUT_DIR, "scores.json")
-SCORE_CSV = os.path.join(OUT_DIR, "scores.csv")
-REPORT_JSON = os.path.join(OUT_DIR, "report.json")
-RETRIEVE_FILE = os.path.join(OUT_DIR, "retrieval.json")
-RETRIEVE_REPORT_JSON = os.path.join(OUT_DIR, "retrieval_report.json")
-
 TRIAD_KEYS = ["context_relevance", "groundedness", "answer_relevance"]
 
 def set_out_dir(path):
@@ -52,6 +44,8 @@ def set_out_dir(path):
     RETRIEVE_FILE = os.path.join(OUT_DIR, "retrieval.json")
     RETRIEVE_REPORT_JSON = os.path.join(OUT_DIR, "retrieval_report.json")
 
+set_out_dir("/app/eval_out")
+
 def runs(modes, variants):
     # (mód, változat) párok: a kg mód minden változattal, a többi egyszer, változat nélkül
     return [(m, v) for m in modes for v in (variants if m == "kg" else (None,))]
@@ -62,6 +56,33 @@ def marker(r):
 
 def label(mode, variant):
     return mode if variant is None else f"{mode}/{variant}"
+
+def record_label(r):
+    return label(r["mode"], r.get("variant"))
+
+def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions):
+    return {
+        "corpus": corpus,
+        "questions_corpus": questions_meta.get("corpus"),
+        "modes": sorted(set(modes) | {r["mode"] for r in records}),
+        "kg_variants": variant_list(pairs, records),
+        "repeats": repeats,
+        "question_count": len(questions),
+    }
+
+def base_record(mode, variant, repeat, q):
+    return {
+        "mode": mode,
+        "variant": variant,
+        "repeat": repeat,
+        "question_id": q["id"],
+        "question": q["question"],
+        "type": q["type"],
+        "relevant_sections": q["relevant_sections"],
+    }
+
+def source_list(sources):
+    return [{"law": s["law_name"], "section": s["paragraph"], "similarity": s.get("similarity")} for s in sources]
 
 def sanity_check():
     import psycopg2
@@ -116,22 +137,13 @@ def run_generation(modes, repeats, variants=("full",)):
     done, records = load_records(GEN_FILE, "generate")
     rag.LLM_MODEL = GENERATOR_MODEL
 
-    meta = {
-        "generator_model": GENERATOR_MODEL,
-        "corpus": corpus,
-        "questions_corpus": questions_meta.get("corpus"),
-        "modes": sorted(set(modes) | {r["mode"] for r in records}),
-        "kg_variants": variant_list(runs(modes, variants), records),
-        "repeats": repeats,
-        "question_count": len(questions),
-    }
-
     pairs = runs(modes, variants)
+    meta = {"generator_model": GENERATOR_MODEL,
+            **base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)}
     total = len(pairs) * repeats * len(questions)
     step = 0
 
     for mode, variant in pairs:
-        kg_rag.KG_VARIANT = variant or "full"
         for repeat in range(1, repeats + 1):
             print(f"\n--- mód: {label(mode, variant)} | ismétlés: {repeat} ---")
             for q in questions:
@@ -142,7 +154,7 @@ def run_generation(modes, repeats, variants=("full",)):
 
                 print(f"  [{step}/{total}] {q['id']} ({q['type']}) {q['question'][:50]}...")
                 t0 = time.time()
-                result = rag.ask_structured(q["question"], run_validation=False, search_mode=mode)
+                result = rag.ask_structured(q["question"], run_validation=False, search_mode=mode, kg_variant=variant)
                 elapsed = time.time() - t0
 
                 sources = result.get("sources", [])
@@ -150,20 +162,10 @@ def run_generation(modes, repeats, variants=("full",)):
                 retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=stats.get("graph"))
 
                 records.append({
-                    "mode": mode,
-                    "variant": variant,
-                    "repeat": repeat,
-                    "question_id": q["id"],
-                    "question": q["question"],
-                    "type": q["type"],
-                    "relevant_sections": q["relevant_sections"],
+                    **base_record(mode, variant, repeat, q),
                     "answer": result.get("answer", ""),
                     "context": build_context(sources),
-                    "sources": [
-                        {"law": s["law_name"], "section": s["paragraph"],
-                         "similarity": s.get("similarity")}
-                        for s in sources
-                    ],
+                    "sources": source_list(sources),
                     "stats": stats,
                     "retrieval": retrieval,
                     "generation_time_s": round(elapsed, 2),
@@ -187,43 +189,24 @@ def run_retrieval(modes, repeats, variants=("full",)):
     print(f"Kérdéssor: {len(questions)} kérdés, futások: {', '.join(label(m, v) for m, v in pairs)}, ismétlés: {repeats}")
 
     done, records = load_records(RETRIEVE_FILE, "retrieve")
-    meta = {
-        "phase": "retrieve",
-        "corpus": corpus,
-        "questions_corpus": questions_meta.get("corpus"),
-        "modes": sorted(set(modes) | {r["mode"] for r in records}),
-        "kg_variants": variant_list(pairs, records),
-        "repeats": repeats,
-        "question_count": len(questions),
-    }
+    meta = {"phase": "retrieve", **base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)}
 
     total = len(pairs) * repeats * len(questions)
     step = 0
     for mode, variant in pairs:
-        kg_rag.KG_VARIANT = variant or "full"
         for repeat in range(1, repeats + 1):
             for q in questions:
                 step += 1
                 if (mode, variant, repeat, q["id"]) in done:
                     continue
                 t0 = time.time()
-                r = rag.retrieve_sources(q["question"], search_mode=mode)
+                r = rag.retrieve_sources(q["question"], search_mode=mode, kg_variant=variant)
                 elapsed = time.time() - t0
                 sources = r["sources"]
                 retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=r["graph_stats"])
                 records.append({
-                    "mode": mode,
-                    "variant": variant,
-                    "repeat": repeat,
-                    "question_id": q["id"],
-                    "question": q["question"],
-                    "type": q["type"],
-                    "relevant_sections": q["relevant_sections"],
-                    "sources": [
-                        {"law": s["law_name"], "section": s["paragraph"],
-                         "similarity": s.get("similarity")}
-                        for s in sources
-                    ],
+                    **base_record(mode, variant, repeat, q),
+                    "sources": source_list(sources),
                     "stats": {"search_mode": mode, "guard": r["guard"], "graph": r["graph_stats"]},
                     "retrieval": retrieval,
                     "retrieval_time_s": round(elapsed, 2),
@@ -249,7 +232,6 @@ def run_scoring():
     gen_records = gen_data["records"]
 
     done, scored = load_records(SCORE_JSON, "score")
-    validator.LLM_MODEL = JUDGE_MODEL
 
     meta = dict(gen_data.get("meta") or {})
     meta["judge_model"] = JUDGE_MODEL
@@ -259,7 +241,7 @@ def run_scoring():
             print(f"  [{i}/{len(gen_records)}] {r['question_id']} -- kihagyva")
             continue
 
-        print(f"\n  [{i}/{len(gen_records)}] {label(r['mode'], r.get('variant'))}/{r['repeat']} | {r['question_id']} | {r['question'][:50]}...")
+        print(f"\n  [{i}/{len(gen_records)}] {record_label(r)}/{r['repeat']} | {r['question_id']} | {r['question'][:50]}...")
         t0 = time.time()
         # a groundedness külön kör (run_grounding): az NLI a GPU-n üres Ollamát kér, itt a bíró van betöltve
         scores = {
@@ -331,7 +313,7 @@ def run_grounding():
             p["groundedness"] = validator.score_groundedness_nli(r["context"], r["answer"])
             p["failed_metrics"] = [k for k in TRIAD_KEYS if p.get(k) is None]
             g = p["groundedness"]
-            print(f"  [{i}/{len(scored)}] {label(p['mode'], p.get('variant'))} | {p['question_id']} | "
+            print(f"  [{i}/{len(scored)}] {record_label(p)} | {p['question_id']} | "
                   f"{'Hiba' if g is None else f'{g:.2f}'} ({time.time() - t0:.1f} s)")
     save_records(SCORE_JSON, meta, scored)
     write_scores_csv(scored)
@@ -348,7 +330,7 @@ def fmt(value, digits=3):
 def check_determinism(gen_records):
     by_marker = {}
     for r in gen_records:
-        by_marker.setdefault((label(r["mode"], r.get("variant")), r["question_id"]), {})[r["repeat"]] = r
+        by_marker.setdefault((record_label(r), r["question_id"]), {})[r["repeat"]] = r
 
     mismatches = []
     compared = 0
@@ -403,7 +385,7 @@ def run_report(source=None, report_path=None, with_triad=True):
         if pulled == 0:
             print(" Gráf: a gráf nem hozott releváns forrást.")
 
-    modes = sorted({label(r["mode"], r.get("variant")) for r in gen_records})
+    modes = sorted({record_label(r) for r in gen_records})
     types = sorted({r["type"] for r in gen_records})
     summary = {}
 
@@ -419,7 +401,7 @@ def run_report(source=None, report_path=None, with_triad=True):
         print("-" * len(header))
 
         for mode in modes:
-            subset = [r for r in gen_records if label(r["mode"], r.get("variant")) == mode
+            subset = [r for r in gen_records if record_label(r) == mode
                       and (qtype == "ÖSSZES" or r["type"] == qtype)]
             if not subset:
                 continue
@@ -443,7 +425,7 @@ def run_report(source=None, report_path=None, with_triad=True):
     for r in gen_records:
         graph = r["retrieval"]["graph"]
         if r["mode"] in GRAPH_MODES and graph["graph_helped"]:
-            print(f"  [{label(r['mode'], r.get('variant'))}] {r['question_id']} ({r['type']}, ism. {r['repeat']}): "
+            print(f"  [{record_label(r)}] {r['question_id']} ({r['type']}, ism. {r['repeat']}): "
                   f"{', '.join(graph['graph_pulled_relevant'])} "
                   f"(zaj: {graph['graph_pulled_noise_count']})")
 

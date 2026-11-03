@@ -32,14 +32,14 @@ CREATE TABLE IF NOT EXISTS kg_nodes (
     UNIQUE(run_id, node_key)
 );
 
--- él: PART_OF, DEFINES, ABOUT, MENTIONS, DEFINED_USING, SAME_TERM, CITES, REFERS_TO, STATES_AMOUNT, AMOUNT_OF, valamint az LLM-es kapcsolatok (APPLIES_TO, EXEMPTS, ...)
+-- él: PART_OF, DEFINES, ABOUT, MENTIONS, DEFINED_USING, SAME_TERM, CITES, REFERS_TO, STATES_AMOUNT, AMOUNT_OF, valamint a fogalom–fogalom élek: RELATED (együttes előfordulás) és a típusos minták (EXEMPTS, SUBTYPE_OF, ...)
 CREATE TABLE IF NOT EXISTS kg_edges (
     id SERIAL PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES kg_runs(id) ON DELETE CASCADE,
     src_node_id INTEGER NOT NULL REFERENCES kg_nodes(id) ON DELETE CASCADE,
     dst_node_id INTEGER NOT NULL REFERENCES kg_nodes(id) ON DELETE CASCADE,
     edge_type VARCHAR(30) NOT NULL,
-    method VARCHAR(20) NOT NULL,               -- structure / regex / lexicon / citation / llm
+    method VARCHAR(20) NOT NULL,               -- structure / regex / lexicon / citation / cooccurrence / llm
     weight DOUBLE PRECISION DEFAULT 1.0,       -- pl. említésszám
     evidence TEXT,                             -- a szövegrészlet, amiből az él származik
     source_law_id INTEGER REFERENCES laws(id),

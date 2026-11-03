@@ -27,7 +27,7 @@ COOC_VERSION = "kgcooc-v1"
 MIN_COUNT = 2
 HUB_MAX_DF_RATIO = lx.HUB_MAX_DF_RATIO
 MIN_EDGE_WEIGHT_PCT = 40
-EVIDENCE_CHARS = 320             # = kg_build.MAX_EVIDENCE_CHARS
+EVIDENCE_CHARS = kp.EVIDENCE_CHARS
 MAX_EVIDENCE_MORE = 2
 
 FILTERS = ("min_count", "pmi_positive", "hub", "weight_pct")
@@ -57,10 +57,6 @@ def unit_concepts(text, matcher):
             continue
         out[k] = (s, e)
     return dict(sorted(out.items()))
-
-
-def _topic_of(key):
-    return key.split(":")[1]
 
 
 def units(text):
@@ -149,7 +145,7 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
         for u in units(s.get("content")):
             n_units += 1
             found = unit_concepts(u["text"], matcher)
-            keys = [k for k in found if _topic_of(k) == s["topic"]]
+            keys = [k for k in found if lx.key_topic(k) == s["topic"]]
             freq.update(keys)
             for i, x in enumerate(keys):
                 for y in keys[i + 1:]:
@@ -167,7 +163,7 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
     stage["pmi_positive"] = kept
 
     def hub(k):
-        return df.get(k, 0) > HUB_MAX_DF_RATIO * max(1, n_sections.get(_topic_of(k), 0))
+        return lx.is_hub(df.get(k, 0), n_sections.get(lx.key_topic(k), 0))
 
     kept = [p for p in kept if not hub(p[0]) and not hub(p[1])]
     stage["hub"] = kept
@@ -180,7 +176,7 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
         first, *more = occ[(x, y)]
         sec, law_id, path, text, sx, sy = first
         edges.append({
-            "src": x, "dst": y, "topic": _topic_of(x), "law_id": law_id, "section_number": sec,
+            "src": x, "dst": y, "topic": lx.key_topic(x), "law_id": law_id, "section_number": sec,
             "path": path, "count": count[(x, y)], "pmi": pmi[(x, y)],
             "evidence": evidence_text(text, sx, sy, evidence_chars),
             "sections": sorted(secs_of[(x, y)], key=lambda n: (lx.section_sort_key(n), n)),

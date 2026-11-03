@@ -28,11 +28,10 @@ import kg_cooccur as kc
 BUILDER_VERSION = "kg-det-v4"     # v2: tulajdonnév-jellegű fogalmak nagybetűs illesztése; v3: mintaalapú kapcsolatok;
                                   # v4: együttes előfordulási RELATED élek
 DB_URL = os.getenv("DATABASE_URL")
-EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
 
 MAX_DEFINITION_CHARS = 1500
 CHAPTER_ABOUT_WEIGHT = 0.3       # a fejezetcím gyengébb téma-jel, mint a § feletti alcím
-MAX_EVIDENCE_CHARS = 320
+MAX_EVIDENCE_CHARS = kp.EVIDENCE_CHARS
 AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg↔fogalom él csak kellően specifikus fogalomra
 VERIFIED_PATTERNS_FILE = "/app/kg_out/patterns_verified.tsv"   # kg_out/patterns_verified.py állítja elő
 
@@ -92,10 +91,10 @@ def load_citations_db(cur, snapshot_date):
 # --------------------------------------------------------------- gráfépítés
 
 class KGBuilder:
-    def __init__(self, verified=None):
+    def __init__(self):
         self.nodes = {}                 # key -> dict
         self.edges = {}                 # (src, dst, type, method, source_section) -> dict
-        self.verified = load_verified() if verified is None else verified
+        self.verified = load_verified()
 
     # --- csomópontok, élek
     def node(self, key, node_type, label, law_id=None, section_number=None, **props):
@@ -252,26 +251,19 @@ class KGBuilder:
                           weight=0.5 if inherited else 1.0, source=(law_id, s["section_number"]),
                           inherited=inherited)
 
-    @staticmethod
-    def _law_wide(n):
-        # a "(e § alkalmazásában a továbbiakban: vagyon)" típusú fogalom csak a saját szakaszában él,
-        # törvényszintű említés-keresésbe nem kerülhet
-        return any(s not in ("section", "paragraph") for s in n["props"].get("scopes", []))
-
     def _proper_nouns(self, by_law):
         # a tulajdonnév-jellegű fogalom ("Közösség") csak nagybetűvel illeszkedik; a jelölést a
-        # csomópont hordozza, így a kg_rag ugyanazt az illesztőt építi fel
+        # csomópont hordozza (lx.matcher_from_nodes)
         for topic, secs in by_law.items():
-            items = [(k, n["label"]) for k, n in self.nodes.items()
-                     if n["type"] == "concept" and k.startswith(f"concept:{topic}:") and self._law_wide(n)]
+            items = lx.law_wide_concepts(self.nodes, topic)
             for k, (upper, total) in lx.proper_noun_concepts(items, (s["content"] for s in secs)).items():
                 self.nodes[k]["props"].update(case_sensitive=True, upper_mid_sentence=[upper, total])
 
     def _matcher_for(self, topic):
-        items = [(k, n["label"]) for k, n in self.nodes.items()
-                 if (n["type"] == "concept" and k.startswith(f"concept:{topic}:") and self._law_wide(n))
-                 or n["type"] == "external_act"]
-        return lx.ConceptMatcher(items, {k for k, _ in items if self.nodes[k]["props"].get("case_sensitive")})
+        # a kg_rag ugyanezt építi, de külső jogszabály nélkül
+        items = lx.law_wide_concepts(self.nodes, topic)
+        items += [(k, n["label"]) for k, n in self.nodes.items() if n["type"] == "external_act"]
+        return lx.matcher_from_nodes(items, self.nodes)
 
     def _mentions(self, by_law):
         self._matchers = {t: self._matcher_for(t) for t in by_law}
@@ -291,7 +283,7 @@ class KGBuilder:
         self.n_sections = dict(n_docs)
         for k, n in self.nodes.items():
             if n["type"] in ("concept", "external_act"):
-                topic = k.split(":")[1] if n["type"] == "concept" else None
+                topic = lx.key_topic(k) if n["type"] == "concept" else None
                 docs = n_docs[topic] if topic else sum(n_docs.values())
                 n["props"]["df"] = df.get(k, 0)
                 n["props"]["idf"] = round(lx.idf(df.get(k, 0), docs), 4)
@@ -332,7 +324,7 @@ class KGBuilder:
             d = n["props"].get("definition")
             if n["type"] != "concept" or not d or n["props"].get("definition_rank", 9) > 1:
                 continue
-            topic = k.split(":")[1]
+            topic = lx.key_topic(k)
             for other, _cnt in self._matchers[topic].find(d).items():
                 if other != k and not other.startswith("act:"):
                     self.edge(k, other, "DEFINED_USING", "lexicon",
@@ -393,9 +385,9 @@ class KGBuilder:
             "concept_origins": dict(origins), "concepts_with_definition": with_def,
             "sections_with_concept": sum(1 for s in sections if s in mentioned),
             "sections_total": len(sections),
-            "dangling_citations": getattr(self, "dangling_citations", None),
-            "patterns": kp.summarize(getattr(self, "pattern_events", [])),
-            "cooccurrence": getattr(self, "cooc_report", None),
+            "dangling_citations": self.dangling_citations,
+            "patterns": kp.summarize(self.pattern_events),
+            "cooccurrence": self.cooc_report,
         }
 
 
@@ -406,6 +398,11 @@ def ensure_schema(cur):
     if None in cur.fetchone():
         print("Hiba: a kg_* táblák hiányoznak. Futtasd előbb a database/kg_schema.sql-t (lásd a fejlécét).")
         sys.exit(1)
+
+def embedding_model():
+    # a kérdés-embedding modellje (rag.py): a fogalom-vektor csak ugyanabban a térben hasonlítható
+    import rag
+    return rag.EMBEDDING_MODEL
 
 def embed_concepts(builder, device=None):
     import torch
@@ -418,8 +415,8 @@ def embed_concepts(builder, device=None):
         d = n["props"].get("definition") or ""
         texts.append(f"passage: {n['label']}: {d[:600]}" if d else f"passage: {n['label']}")
         keys.append(k)
-    print(f"Fogalom-embedding: {len(texts)} szöveg, {EMBEDDING_MODEL} ({device})")
-    model = SentenceTransformer(EMBEDDING_MODEL, device=device)
+    print(f"Fogalom-embedding: {len(texts)} szöveg, {embedding_model()} ({device})")
+    model = SentenceTransformer(embedding_model(), device=device)
     vecs = model.encode(texts, batch_size=32, normalize_embeddings=True, show_progress_bar=True)
     return dict(zip(keys, (v.tolist() for v in vecs)))
 
@@ -460,11 +457,9 @@ def write_db(conn, builder, snapshot_date, params, embeddings):
 
 # ------------------------------------------------------------------ main
 
-def _print_report(builder, samples=True):
+def _print_report(builder):
     st = builder.stats()
     print(json.dumps(st, ensure_ascii=False, indent=2))
-    if not samples:
-        return
     concepts = [n for n in builder.nodes.values() if n["type"] == "concept"]
     top = sorted(concepts, key=lambda n: (-n["props"].get("df", 0), n["key"]))[:15]
     print("\nLeggyakrabban említett fogalmak (df):")
@@ -476,15 +471,14 @@ def _print_report(builder, samples=True):
     print("\nMinta definíciók:")
     for n in [c for c in concepts if c["props"].get("definition_rank") == 0][:5]:
         print(f"  {n['label']}: {n['props']['definition'][:110]}...")
-    _print_patterns(builder)
+    _print_patterns(builder, st["patterns"])
     _print_cooccurrence(builder)
 
 PATTERN_SAMPLE_SEED = 20261102
 
-def _print_patterns(builder, k=5):
+def _print_patterns(builder, summary, k=5):
     import random
-    events = getattr(builder, "pattern_events", [])
-    summary = kp.summarize(events)
+    events = builder.pattern_events
     print(f"\nMintaalapú kapcsolatok ({kp.PATTERN_VERSION}; a buildbe kerülő típusok: "
           f"{', '.join(sorted(kp.ACCEPTED_TYPES)) or 'egy sem'}):")
     print(f"  {'minta':<14} {'típus':<14} {'mondat':>6} {'ok':>5} {'él':>5}  eldobva okonként")
@@ -516,9 +510,7 @@ def _print_patterns(builder, k=5):
 def _print_cooccurrence(builder, top=15, k=10):
     import random
     import statistics
-    rep = getattr(builder, "cooc_report", None)
-    if rep is None:
-        return
+    rep = builder.cooc_report
     edges = builder.cooc_edges
     label = lambda key: builder.nodes[key]["label"]
     print(f"\nEgyüttes előfordulási réteg ({kc.COOC_VERSION}): {rep['units']} egység, "
@@ -593,7 +585,7 @@ def main():
     cur.close()
     embeddings = {} if args.no_embed else embed_concepts(builder)
     params = {"snapshot_date": str(snapshot), "builder_version": BUILDER_VERSION,
-              "amount_concept_min_idf": AMOUNT_CONCEPT_MIN_IDF, "embedding_model": EMBEDDING_MODEL if embeddings else None,
+              "amount_concept_min_idf": AMOUNT_CONCEPT_MIN_IDF, "embedding_model": embedding_model() if embeddings else None,
               "matcher": {"min_prefix": lx.ConceptMatcher.MIN_PREFIX, "max_extra": lx.ConceptMatcher.MAX_EXTRA,
                           "proper_min_share": lx.PROPER_MIN_SHARE, "proper_min_count": lx.PROPER_MIN_COUNT},
               "patterns": {"version": kp.PATTERN_VERSION, "max_role_tokens": kp.MAX_ROLE_TOKENS,
