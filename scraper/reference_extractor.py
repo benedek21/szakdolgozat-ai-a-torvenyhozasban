@@ -101,7 +101,12 @@ def extract_references_from_text(text: str, src_section_number: str, src_topic: 
 
     return refs
 
-def extract_all_references():
+def extract_all_references(all_versions=False, dry_run=False):
+    # all_versions=False: a ma hatályos szakaszok élei (a ma és később hatályos éleket újraírja)
+    # all_versions=True: historikus keresés; csak azokat a feldolgozott verziókat dolgozza fel, amelyeknek még
+    # nincs éle (additív: a meglévő éleket nem törli, nem írja felül)
+    where = CURRENT_FILTER if not all_versions else """lv.processing_status IN ('extracted', 'processed')
+              AND NOT EXISTS (SELECT 1 FROM section_references sr WHERE sr.src_version_id = lv.id)"""
     with session() as (conn, cursor):
         cursor.execute(f"""
             WITH {VERSION_DATES}
@@ -111,8 +116,8 @@ def extract_all_references():
             JOIN version_dates vd ON ls.version_id = vd.version_id
             JOIN law_versions lv ON ls.version_id = lv.id
             JOIN laws l ON lv.law_id = l.id
-            WHERE {CURRENT_FILTER}
-            ORDER BY l.topic, ls.section_number;
+            WHERE {where}
+            ORDER BY l.topic, vd.valid_from, ls.section_number;
         """)
         sections = cursor.fetchall()
         print(f"Feldolgozandó szakaszok: {len(sections)}")
@@ -142,18 +147,22 @@ def extract_all_references():
                         "raw": raw[:60]
                     })
 
-        # Idempotens mentés
-        cursor.execute(
-            "DELETE FROM section_references WHERE valid_to IS NULL OR valid_to >= CURRENT_DATE;"
-        )
-        cursor.executemany("""
-            INSERT INTO section_references
-                (law_id, src_section_number, dst_law_topic, dst_section_number,
-                 ref_type, raw_match, valid_from, valid_to, src_version_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
-        """, rows_to_insert)
-        conn.commit()
-        
+        if dry_run:
+            print("DRY RUN: nincs mentés.")
+        else:
+            # idempotens mentés; a historikus mód csak új verziók éleit szúrja be
+            if not all_versions:
+                cursor.execute(
+                    "DELETE FROM section_references WHERE valid_to IS NULL OR valid_to >= CURRENT_DATE;"
+                )
+            cursor.executemany("""
+                INSERT INTO section_references
+                    (law_id, src_section_number, dst_law_topic, dst_section_number,
+                     ref_type, raw_match, valid_from, valid_to, src_version_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+            """, rows_to_insert)
+            conn.commit()
+
         print(f"\n{'=' * 70}")
         print(f"Eredmény")
         print(f"{'=' * 70}")
@@ -171,4 +180,10 @@ def extract_all_references():
                 print(f"  [{s['type']:9}] {s['src']:14} -> {s['dst']:16} | \"{s['raw']}\"")
 
 if __name__ == "__main__":
-    extract_all_references()
+    import argparse
+    ap = argparse.ArgumentParser(description="Hivatkozások kinyerése a section_references táblába")
+    ap.add_argument("--all-versions", action="store_true",
+                    help="az éllel még nem rendelkező régebbi/jövőbeli verziók is (additív, historikus keresés)")
+    ap.add_argument("--dry-run", action="store_true", help="csak kiírja az eredményt, nem ment")
+    args = ap.parse_args()
+    extract_all_references(all_versions=args.all_versions, dry_run=args.dry_run)

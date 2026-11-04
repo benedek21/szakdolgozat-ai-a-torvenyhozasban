@@ -54,63 +54,74 @@ def _append_recursive(chunks, text, limit):
     if current_chunk.strip() and current_chunk.strip() not in chunks:
         chunks.append(current_chunk.strip())
 
-def process_chunks(dry_run: bool = True):
+def section_chunks(short_name, valid_from, valid_to, sec_num, content, part, chapter, chapter_title, section_title):
+    # egy szakasz-verzió chunkjai: (metadata_text, [chunk_text, ...]); a jogszabályi hierarchia a chunk elejére kerül
+    start_date = valid_from.strftime("%Y.%m.%d")
+    end_date = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
+
+    # a jogszabályi hierarchia egy soros kontextusa
+    hierarchy = [p for p in (part, chapter, chapter_title) if p]
+    hierarchy_text = " > ".join(hierarchy)
+
+    metadata = (
+        f"Törvény: {short_name} | "
+        f"{hierarchy_text + ' | ' if hierarchy_text else ''}"
+        f"Szakasz: {sec_num}"
+        f"{f' ({section_title})' if section_title else ''} | "
+        f"Hatályos: {start_date} - {end_date}"
+    )
+
+    # az embedder a chunk_text-et vektorizálja, ezért a hierarchia a chunk elejére kerül
+    context_prefix = " | ".join(b for b in (short_name, chapter_title or part, sec_num, section_title) if b)
+    return metadata, [f"{context_prefix}\n{chunk}" for chunk in split_into_chunks(content)]
+
+def fetch_sections(cursor, all_versions=False):
+    # a chunkolandó szakasz-verziók; all_versions=False: csak a ma hatályosak
+    where = CURRENT_FILTER if not all_versions else "lv.processing_status IN ('extracted', 'processed')"
+    cursor.execute(f"""
+        WITH {VERSION_DATES}
+        SELECT ls.id, l.short_name, vd.valid_from, vd.valid_to, ls.section_number, ls.content,
+               ls.part, ls.chapter, ls.chapter_title, ls.section_title
+        FROM law_sections ls
+        JOIN version_dates vd ON ls.version_id = vd.version_id
+        JOIN law_versions lv ON ls.version_id = lv.id
+        JOIN laws l ON lv.law_id = l.id
+        WHERE {where}
+        ORDER BY l.short_name, vd.valid_from, ls.section_number;
+    """)
+    return cursor.fetchall()
+
+def process_chunks(dry_run: bool = True, all_versions: bool = False):
     # chunkolási stratégia:
-    # 1. minden szakasz legfrissebb verziója -> jelenlegi állapot kereshetősége
-    # 2. a jogszabályi hierarchia a chunk szövegének elejére kerül
+    # 1. all_versions=False: minden szakasz ma hatályos verziója -> jelenlegi állapot kereshetősége;
+    #    a meglévő chunkot felülírja, az embeddinget törli
+    # 2. all_versions=True: minden feldolgozott verzió (historikus keresés); a már chunkolt
+    #    szakasz-verzióhoz nem nyúl (ON CONFLICT DO NOTHING), így a meglévő embeddingek megmaradnak
     # args:
     # dry_run: ha True, csak megmutatja az eredményeket, de nem menti el
 
     with session() as (conn, cursor):
-        print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter)")
+        print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter, "
+              f"{'minden verzió' if all_versions else 'ma hatályos'})")
+        sections = fetch_sections(cursor, all_versions=all_versions)
+        print(f"Összesen {len(sections)} {'szakasz-verzió' if all_versions else 'jelenleg hatályos szakasz'}")
 
-        cursor.execute(f"""
-            WITH {VERSION_DATES}
-            SELECT ls.id, l.short_name, vd.valid_from, vd.valid_to, ls.section_number, ls.content,
-                   ls.part, ls.chapter, ls.chapter_title, ls.section_title
-            FROM law_sections ls
-            JOIN version_dates vd ON ls.version_id = vd.version_id
-            JOIN law_versions lv ON ls.version_id = lv.id
-            JOIN laws l ON lv.law_id = l.id
-            WHERE {CURRENT_FILTER}
-            ORDER BY l.short_name, ls.section_number;
-        """)
+        on_conflict = "DO NOTHING" if all_versions else """DO UPDATE
+                SET metadata_text = EXCLUDED.metadata_text,
+                    chunk_text = EXCLUDED.chunk_text,
+                    token_count = EXCLUDED.token_count,
+                    embedding = NULL"""
 
-        sections = cursor.fetchall()
-        print(f"Összesen {len(sections)} jelenleg hatályos szakasz")
-
-        chunk_counter = 0
+        chunk_counter = inserted = 0
         sample_chunks = []
 
-        for (s_id, short_name, valid_from, valid_to, sec_num, content,
-             part, chapter, chapter_title, section_title) in sections:
+        for s_id, *section in sections:
+            metadata, chunks = section_chunks(*section)
 
-            start_date = valid_from.strftime("%Y.%m.%d")
-            end_date = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
-
-            # a jogszabályi hierarchia egy soros kontextusa
-            hierarchy = [p for p in (part, chapter, chapter_title) if p]
-            hierarchy_text = " > ".join(hierarchy)
-
-            metadata = (
-                f"Törvény: {short_name} | "
-                f"{hierarchy_text + ' | ' if hierarchy_text else ''}"
-                f"Szakasz: {sec_num}"
-                f"{f' ({section_title})' if section_title else ''} | "
-                f"Hatályos: {start_date} - {end_date}"
-            )
-
-            # az embedder a chunk_text-et vektorizálja, ezért a hierarchia a chunk elejére kerül
-            context_prefix = " | ".join(b for b in (short_name, chapter_title or part, sec_num, section_title) if b)
-
-            chunks = split_into_chunks(content)
-
-            for i, chunk in enumerate(chunks):
-                chunk_with_context = f"{context_prefix}\n{chunk}"
-
+            for i, chunk_with_context in enumerate(chunks):
                 if len(sample_chunks) < 5:
                     sample_chunks.append({
-                        'section': sec_num,
+                        'section': section[3],
                         'chunk_index': i,
                         'total_chunks': len(chunks),
                         'length': len(chunk_with_context),
@@ -118,16 +129,13 @@ def process_chunks(dry_run: bool = True):
                     })
 
                 if not dry_run:
-                    cursor.execute("""
+                    cursor.execute(f"""
                         INSERT INTO document_chunks
                             (section_id, chunk_index, metadata_text, chunk_text, token_count)
                         VALUES (%s, %s, %s, %s, %s)
-                        ON CONFLICT (section_id, chunk_index) DO UPDATE
-                            SET metadata_text = EXCLUDED.metadata_text,
-                                chunk_text = EXCLUDED.chunk_text,
-                                token_count = EXCLUDED.token_count,
-                                embedding = NULL;
+                        ON CONFLICT (section_id, chunk_index) {on_conflict};
                     """, (s_id, i, metadata, chunk_with_context, len(chunk_with_context)))
+                    inserted += cursor.rowcount
 
                 chunk_counter += 1
 
@@ -136,6 +144,8 @@ def process_chunks(dry_run: bool = True):
         print(f"{'=' * 60}")
         print(f"Feldolgozott szakaszok: {len(sections)}")
         print(f"Generált chunkok:       {chunk_counter}")
+        if not dry_run:
+            print(f"Beszúrt/frissített:     {inserted}")
         if len(sections) > 0:
             print(f"Átlag chunk/szakasz:   {chunk_counter / len(sections):.1f}")
 
@@ -156,8 +166,14 @@ def process_chunks(dry_run: bool = True):
             print(f"\nMentés sikeres.")
         else:
             print(f"\nDRY RUN módban futott. A változások nem lettek mentve.")
-            print(f"Az éles futtatáshoz: process_chunks(dry_run=False)")
+            print(f"Az éles futtatáshoz: python chunker.py [--all-versions] (a --dry-run nélkül)")
 
 if __name__ == "__main__":
-    print("Chunker futtatás - változások mentése:")
-    process_chunks(dry_run=False)
+    import argparse
+    ap = argparse.ArgumentParser(description="Szakaszok chunkolása a document_chunks táblába")
+    ap.add_argument("--all-versions", action="store_true",
+                    help="minden verzió chunkolása (historikus keresés); a meglévő chunkokhoz nem nyúl")
+    ap.add_argument("--dry-run", action="store_true", help="csak kiírja az eredményt, nem ment")
+    args = ap.parse_args()
+    print(f"Chunker futtatás{' (DRY RUN)' if args.dry_run else ' - változások mentése'}:")
+    process_chunks(dry_run=args.dry_run, all_versions=args.all_versions)

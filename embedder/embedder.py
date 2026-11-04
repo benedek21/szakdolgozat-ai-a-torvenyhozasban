@@ -37,16 +37,30 @@ def run_embedding(dry_run: bool = True):
         conn = psycopg2.connect(DB_URL)
         cursor = conn.cursor()
 
-        # csak a még nem vektorizált chunkokat kéri le
+        # újrahasznosítás: ugyanaz a chunk_text (pl. változatlan szakasz egy másik verzióban) ugyanazt a
+        # vektort kapja, amit már kódoltunk; a vektor csak a chunk_text-től függ
+        reuse_src = """(SELECT DISTINCT ON (chunk_text) chunk_text, embedding FROM document_chunks
+                        WHERE embedding IS NOT NULL ORDER BY chunk_text, id) s"""
+        reuse_cond = "t.embedding IS NULL AND t.chunk_text = s.chunk_text"
+        if dry_run:
+            cursor.execute(f"SELECT count(*) FROM document_chunks t, {reuse_src} WHERE {reuse_cond};")
+            print(f"Átvehető embedding (azonos chunk_text): {cursor.fetchone()[0]}")
+        else:
+            cursor.execute(f"UPDATE document_chunks t SET embedding = s.embedding FROM {reuse_src} WHERE {reuse_cond};")
+            print(f"Átvett embedding (azonos chunk_text): {cursor.rowcount}")
+            conn.commit()
+
+        # a még nem vektorizált chunkok; az azonos szövegűek egyszer kódolódnak
         cursor.execute("""
-            SELECT id, metadata_text, chunk_text
+            SELECT chunk_text, array_agg(id ORDER BY id)
             FROM document_chunks
             WHERE embedding IS NULL
-            ORDER BY id;
+            GROUP BY chunk_text
+            ORDER BY min(id);
         """)
         chunks = cursor.fetchall()
         total = len(chunks)
-        print(f"\nVektorizálandó chunkok: {total}")
+        print(f"\nVektorizálandó egyedi szövegek: {total} ({sum(len(r[1]) for r in chunks)} chunk)")
 
         if total == 0:
             print("Nincs vektorizálandó chunk.")
@@ -60,10 +74,10 @@ def run_embedding(dry_run: bool = True):
         processed = 0
         for batch_start in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[batch_start:batch_start + BATCH_SIZE]
-            ids = [row[0] for row in batch]
+            ids = [row[1] for row in batch]
 
             # e5-large: indexeléskor "passage: ", lekérdezéskor "query: " előtag
-            texts = [f"passage: {row[2]}" for row in batch]
+            texts = [f"passage: {row[0]}" for row in batch]
 
             embeddings = model.encode(
                 texts,
@@ -73,12 +87,12 @@ def run_embedding(dry_run: bool = True):
             )
 
             if not dry_run:
-                for chunk_id, embedding in zip(ids, embeddings):
+                for chunk_ids, embedding in zip(ids, embeddings):
                     cursor.execute("""
                         UPDATE document_chunks
                         SET embedding = %s
-                        WHERE id = %s
-                    """, (embedding.tolist(), chunk_id))
+                        WHERE id = ANY(%s)
+                    """, (embedding.tolist(), chunk_ids))
                 conn.commit()
 
             processed += len(batch)
@@ -88,7 +102,7 @@ def run_embedding(dry_run: bool = True):
         print(f"\n{'=' * 60}")
         print(f"EREDMÉNY {'(DRY RUN - nincs mentés)' if dry_run else '(MENTVE)'}")
         print(f"{'=' * 60}")
-        print(f"Feldolgozott chunkok: {processed}")
+        print(f"Feldolgozott egyedi szövegek: {processed}")
         print(f"Vektor dimenziók:     {embeddings.shape[1]}")
 
         if dry_run:

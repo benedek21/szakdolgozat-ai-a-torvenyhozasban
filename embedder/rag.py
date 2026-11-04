@@ -70,6 +70,7 @@ def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, targ
     cursor.execute("SELECT '[1]'::vector;")
     cursor.execute(f"SET ivfflat.probes = {int(IVFFLAT_PROBES)};")
     law_sql = "AND l.topic = %s" if law_filter else ""
+    d = target_date or datetime.date.today()
     cursor.execute(f"""
         WITH {VERSION_DATES}
         SELECT l.short_name, vd.valid_from, vd.valid_to, ls.section_number, dc.chunk_text,
@@ -82,14 +83,16 @@ def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, targ
         WHERE dc.embedding IS NOT NULL
           {law_sql}
           AND lv.valid_from <= %s::date
+          AND (vd.valid_to IS NULL OR vd.valid_to >= %s::date)
         ORDER BY dc.embedding <=> %s::vector
         LIMIT %s;
-    """, (embedding, *([law_filter] if law_filter else []), target_date or datetime.date.today(), embedding, limit))
+    """, (embedding, *([law_filter] if law_filter else []), d, d, embedding, limit))
     return cursor.fetchall()
 
 def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
     law_sql = "AND l.topic = %s" if law_filter else ""
-    params = ["[" + ",".join(str(x) for x in embedding) + "]", target_date or datetime.date.today(),
+    d = target_date or datetime.date.today()
+    params = ["[" + ",".join(str(x) for x in embedding) + "]", d, d,
               *([law_filter] if law_filter else []), query, limit]
     cursor.execute(f"""
         WITH {VERSION_DATES},
@@ -98,10 +101,12 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
                    1 - (dc.embedding <=> %s::vector) AS vec_score
             FROM document_chunks dc
             JOIN law_sections ls ON dc.section_id = ls.id
+            JOIN version_dates vd ON ls.version_id = vd.version_id
             JOIN law_versions lv ON ls.version_id = lv.id
             JOIN laws l ON lv.law_id = l.id
             WHERE dc.embedding IS NOT NULL
               AND lv.valid_from <= %s::date
+              AND (vd.valid_to IS NULL OR vd.valid_to >= %s::date)
               {law_sql}
         ),
         text_scores AS (
@@ -109,6 +114,7 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
                    ts_rank(to_tsvector('simple', dc.chunk_text),
                            plainto_tsquery('simple', %s)) AS txt_score
             FROM document_chunks dc
+            WHERE dc.id IN (SELECT id FROM vector_scores)   -- csak a dátumra hatályos chunkokon
         ),
         combined AS (
             SELECT vs.id,

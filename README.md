@@ -93,15 +93,17 @@ docker compose run --rm scraper python parser.py
 docker compose run --rm scraper python data_analyzer.py
 docker compose run --rm scraper python gap_analysis.py
 docker compose run --rm scraper python reference_extractor.py
+docker compose run --rm scraper python reference_extractor.py --all-versions   # historikus keresés
 docker compose run --rm scraper python graph_analysis.py
 docker compose run --rm scraper python chunker.py
+docker compose run --rm scraper python chunker.py --all-versions               # historikus keresés
 docker compose run --rm embedder python embedder.py
 docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -c "REINDEX INDEX idx_document_chunks_embedding;"
 ```
 
 Utána a [Tudásgráf](#tudásgráf-kg) lépései, majd a felület és a [kiértékelés](#kiértékelés) következik. A parancsokat PowerShellből futtasd: a Git Bash átírja a konténeren belüli `/app/...` útvonalakat.
 
-> **Dátumfüggés:** a `reference_extractor.py` és a `chunker.py` a futás napján hatályos szöveget dolgozza fel. Az állományban van `2027-01-01`-es ÁFA-verzió, ezért ettől a naptól más lesz a korpusz, és az [ellenőrző számok](#ellenőrző-számok) és a gold kérdéssor szakaszai is eltérhetnek.
+> **Dátumfüggés:** a `reference_extractor.py` és a `chunker.py` alapmódja a futás napján hatályos szöveget dolgozza fel; az `--all-versions` mód a többi verziót additívan hozzáteszi (lásd [Historikus keresés](#historikus-keresés)). Az állományban van `2027-01-01`-es ÁFA-verzió, ezért ettől a naptól más lesz a korpusz, és az [ellenőrző számok](#ellenőrző-számok) és a gold kérdéssor szakaszai is eltérhetnek.
 
 ### 1. `main.py` — PDF-ek regisztrálása
 Beolvassa a `/app/data/afa` és `/app/data/szja` mappákban található PDF fájlokat, és felveszi őket az adatbázisba (`laws` és `law_versions` táblák). A fájlnévből kinyeri a hatálybalépés dátumát (pl. `2024-01-01_afa.pdf`). Minden újonnan felvett verzió `pending` státusszal kerül be.
@@ -174,10 +176,13 @@ docker compose run --rm scraper python gap_analysis.py
 ```
 
 ### 5. `reference_extractor.py` — Hivatkozási gráf
-A ma hatályos szakaszok szövegéből kinyeri a jogszabályi hivatkozásokat (`internal`, `cross_law`, `external`), és a `section_references` táblába menti.
+A ma hatályos szakaszok szövegéből kinyeri a jogszabályi hivatkozásokat (`internal`, `cross_law`, `external`), és a `section_references` táblába menti. Az él hatályossága a forrásverzióé (`valid_from`, `valid_to`).
+
+Az `--all-versions` mód (historikus keresés) azokat a verziókat dolgozza fel, amelyeknek még nincs éle. Additív: a meglévő éleket nem törli, a mai gráf nem változik. A `--dry-run` csak kiírja az eredményt.
 
 ```bash
 docker compose run --rm scraper python reference_extractor.py
+docker compose run --rm scraper python reference_extractor.py --all-versions
 ```
 
 ### 6. `graph_analysis.py` — Hálózatelemzés
@@ -195,22 +200,23 @@ docker compose run --rm scraper python graph_analysis.py
 2. Bekezdésen belül alpont szinten vág (`a)`, `b)` jelölések alapján), a szülő bekezdés kontextusát minden alponthoz örökítve
 3. Ha egy egység még így is meghaladja az 1600 karaktert, mondathatáron vágja tovább átfedéssel
 
-Csak a jelenleg hatályos szakaszokat (`valid_from <= ma` és `valid_to >= ma`) tölti be, így a `rag.py` lekérdezésénél nem kerülnek be lejárt vagy jövőbeli verziók. Az eredmény a `document_chunks` táblába kerül metaadatokkal együtt.
+Alapmódban csak a jelenleg hatályos szakaszokat (`valid_from <= ma` és `valid_to >= ma`) tölti be; a meglévő chunkot felülírja, az embeddingjét törli. Az `--all-versions` mód minden feldolgozott verzió szakaszait chunkolja (historikus keresés); a már chunkolt szakasz-verzióhoz nem nyúl (`ON CONFLICT DO NOTHING`), így a meglévő embeddingek megmaradnak. Hogy egy chunk melyik dátumon kereshető, azt a `rag.py` a verzió hatályából (`valid_from`, `valid_to`) dönti el. Az eredmény a `document_chunks` táblába kerül metaadatokkal együtt; a `--dry-run` csak kiírja.
 
 **Hierarchia-előtag a chunk szövegében (contextual retrieval).** Minden chunk szövege egy kontextus-sorral kezdődik, pl. `ÁFA törvény | ADÓ MÉRTÉKE | 82. § | Adó mértéke`. Ez **szándékosan a `chunk_text`-be** kerül, nem csak a `metadata_text`-be: az `embedder.py` kizárólag a `chunk_text`-et vektorizálja (`passage: {chunk_text}`), tehát a `metadata_text` nem jutna be az embeddingbe. A hierarchia viszont pont azokat a kulcsszavakat hordozza, amiket a felhasználó kérdez („mennyi az áfakulcs" → `ADÓ MÉRTÉKE`), miközben a `law_sections.content` tiszta normatív szöveg marad — így a `content_hash`, a `gap_analysis.py` változáskövetése és a gráf-kinyerés érintetlen.
 
 ```bash
 docker compose run --rm scraper python chunker.py
+docker compose run --rm scraper python chunker.py --all-versions
 ```
 
 ### 8. `embedder.py` — Vektorizálás
-A `document_chunks` táblában lévő szövegdarabokat az `intfloat/multilingual-e5-large` embedding modellel vektorizálja, és az eredményt visszamenti a táblába (`embedding` oszlop). Csak az `embedding IS NULL` státuszú chunkokat dolgozza fel, így újrafuttatás esetén csak az új chunkokat vektorizálja újra. GPU-n fut, batch mérete 64.
+A `document_chunks` táblában lévő szövegdarabokat az `intfloat/multilingual-e5-large` embedding modellel vektorizálja, és az eredményt visszamenti a táblába (`embedding` oszlop). Csak az `embedding IS NULL` státuszú chunkokat dolgozza fel, így újrafuttatás esetén csak az új chunkokat vektorizálja újra. Előbb átveszi a vektort, ha egy már vektorizált chunknak szó szerint ugyanaz a `chunk_text`-je (változatlan szakasz egy másik verzióban), a maradékot pedig szövegenként egyszer kódolja. GPU-n fut, batch mérete 64.
 
 ```bash
 docker compose run --rm embedder python embedder.py
 ```
 
-Az IVFFlat index az üres táblán jön létre, ezért a vektorizálás után újra kell építeni:
+Az IVFFlat index az üres táblán jön létre, ezért az első vektorizálás után újra kell építeni. A `rag.IVFFLAT_PROBES = 100` megegyezik a `lists = 100` értékkel, így a keresés minden listát bejár, azaz pontos; a historikus chunkok hozzáadása után ezért nem kell REINDEX. Ha a `lists` nő, a keresés közelítővé válik, és a mai találatok is változhatnak.
 
 ```bash
 docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -c "REINDEX INDEX idx_document_chunks_embedding;"
@@ -246,7 +252,13 @@ docker compose run --rm embedder python /app/kg_build.py --dry-run
 # építés (minden futás új kg_runs sor)
 docker compose run --rm embedder python /app/kg_build.py
 docker compose run --rm embedder python /app/kg_analysis.py
+
+# historikus hatályállapot: a --date napján hatályos szövegből
+docker compose run --rm embedder python /app/kg_build.py --date 2018-01-01
+docker compose run --rm embedder python /app/kg_analysis.py --run-id <id>
 ```
+
+A `kg` mód a kérdés dátumáig kész legutóbbi `ready` futást használja (`snapshot_date <= dátum`); ha nincs ilyen, rerankra vált vissza. Historikus kereséshez ezért minden verzióváltás dátumára kell egy futás (lásd [Historikus keresés](#historikus-keresés)).
 
 ---
 
@@ -300,6 +312,15 @@ docker compose up -d frontend
 
 A Streamlit-felület a http://localhost:8501 címen érhető el. A `rag.py` vagy a `kg_*.py` módosítása, illetve új KG-futás után: `docker compose restart frontend`.
 
+### Historikus keresés
+
+A felület „Historikus keresés” kapcsolójával választott dátum `target_date`-ként megy a keresésbe; minden mód az azon a napon hatályos szövegből válaszol.
+
+- **Adat:** a `document_chunks` minden verzió szakaszait tartalmazza (`chunker.py --all-versions`, `embedder.py`), a `section_references` minden verzió hivatkozásait (`reference_extractor.py --all-versions`), és minden verzióváltás dátumára van `kg_runs` futás (`kg_build.py --date`).
+- **Szűrés:** a vektoros keresés (`search_dense`, `search_hybrid`, és az erre épülő `rerank`, `mmr`, `rerank_budget`) csak a dátumon hatályos verzió chunkjait adja: `valid_from <= dátum` és (`valid_to IS NULL` vagy `valid_to >= dátum`). A `graphrag` a dátumon hatályos hivatkozási éleket és szomszéd-szövegeket, a `kg` a dátumig kész legutóbbi futást használja.
+- **Rangsor a `graphrag`-ban:** a PageRank csak akkor számít, ha van `graph_metrics` pillanatkép pontosan a dátumra; különben a futásidőben számolt be-fok dönt.
+- **Ellenőrzés:** a mai dátumra a visszakeresés a historikus adatok mellett bitre azonos a korábbival (a dátumfüggő `stats.graph.snapshot_matches` kivételével).
+
 ---
 
 ## Kiértékelés
@@ -351,13 +372,13 @@ A 2026 novemberi állapot (a 2026-11-01-i hatályállapotra):
 | `law_versions` | 48 |
 | `law_sections` | 12 164 |
 | `section_changes` | 11 823 |
-| `section_references` | 1 108 |
+| `section_references` | 1 108 (ma hatályos); `--all-versions` után 20 572 (48 verzió) |
 | `graph_metrics` | 622 |
-| `document_chunks` (mind vektorizálva) | 6 068 |
+| `document_chunks` (mind vektorizálva) | 6 068 (ma hatályos); `--all-versions` után 121 996, 10 155 különböző szöveg |
 | `kg_build --dry-run`: csomópontok | 622 szakasz, 429 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
 | `kg_build --dry-run`: főbb élek | 3 239 `MENTIONS`, 992 `CITES`, 688 `ABOUT`, 301 `DEFINES` |
 
-Ha a `document_chunks` 2 313, a `graph_metrics` 164, az azt jelenti, hogy kiesett az ÁFA. Tipikus ok egy `pending` vagy 0 szakaszos verzió a `data/afa` mappában: ezt választja a hatályossági szűrő, ha ez a legfrissebb a mai napra. A `parser.py` a szöveg nélküli (például nyomtatott vagy szkennelt) PDF-et kihagyja, és az ilyen fájl `pending` marad.
+Ha a ma hatályos `document_chunks` 2 313, a `graph_metrics` 164, az azt jelenti, hogy kiesett az ÁFA. Tipikus ok egy `pending` vagy 0 szakaszos verzió a `data/afa` mappában: ezt választja a hatályossági szűrő, ha ez a legfrissebb a mai napra. A `parser.py` a szöveg nélküli (például nyomtatott vagy szkennelt) PDF-et kihagyja, és az ilyen fájl `pending` marad.
 
 ---
 
