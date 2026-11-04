@@ -5,3 +5,8 @@ model_cache/
 *.docx
 embedder/eval_out*/
 
+
+# Markdown csak lokálisan; a repóban csak ez a kettő
+*.md
+!/README.md
+!/development.md
