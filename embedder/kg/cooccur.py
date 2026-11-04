@@ -17,8 +17,8 @@
 import math
 from collections import Counter, defaultdict
 
-import kg_lexicon as lx
-import kg_patterns as kp
+from kg import lexicon as lx
+from kg import patterns as kp
 
 COOC_VERSION = "kgcooc-v1"
 
@@ -40,7 +40,7 @@ def params():
 
 def matcher_for(nodes, topic):
     """Az egységbontás illesztője: a téma törvényszintű fogalmai és minden külső jogszabály (ezek csak a
-    beágyazás-szűréshez kellenek). A kg_build ezt használja, így a RELATED élek egységei a DB-ből
+    beágyazás-szűréshez kellenek). A kg.build ezt használja, így a RELATED élek egységei a DB-ből
     betöltött csomópontokból újra előállnak."""
     items = lx.law_wide_concepts(nodes, topic)
     items += [(k, n["label"]) for k, n in nodes.items() if n["type"] == "external_act"]
@@ -138,7 +138,7 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
     """Együttes előfordulási élek és szűrési riport.
 
     sections: [{"topic", "section_number", "content", ("law_id")}]; matchers: {topic: ConceptMatcher};
-    df: {fogalomkulcs: hány szakasz említi} (a kg_build _mentions lépése szerint);
+    df: {fogalomkulcs: hány szakasz említi} (a kg.build _mentions lépése szerint);
     n_sections: {topic: szakaszszám}.
     Vissza: (élek (src, dst) szerint rendezve, riport). Él: {"src", "dst", "topic", "law_id",
     "section_number", "path", "count", "pmi", "evidence", "sections", "evidence_more"}.
@@ -201,6 +201,6 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
 
 
 def edge_props(e):
-    """A kg_build élének properties-e."""
+    """A kg.build élének properties-e."""
     return {"count": e["count"], "pmi": e["pmi"], "sections": e["sections"],
             "evidence_more": e["evidence_more"], "path": e["path"], "cooc_version": COOC_VERSION}

@@ -192,7 +192,7 @@ A hivatkozásokból irányított gráfot épít, és a metrikákat a `graph_metr
 docker compose run --rm scraper python graph_analysis.py
 ```
 
-> **Az 5. lépés nem hagyható ki:** a `kg_build.py` a `section_references`-ből építi a `CITES` éleket. Ha a tábla üres, a KG hibaüzenet nélkül 0 `CITES` éllel épül.
+> **Az 5. lépés nem hagyható ki:** a `kg/build.py` a `section_references`-ből építi a `CITES` éleket. Ha a tábla üres, a KG hibaüzenet nélkül 0 `CITES` éllel épül.
 
 ### 7. `chunker.py` — Darabolás és vektorizálás előkészítése
 **Hierarchikus chunkolási stratégia** — a szöveg logikai struktúráját követi a jogi szövegek sajátosságaihoz igazodva:
@@ -233,13 +233,13 @@ A hivatkozási gráf mellé épülő hibrid jogi tudásgráf a projekt jelenlegi
 | Fájl | Szerep | DB-be ír? |
 | :--- | :--- | :--- |
 | `database/kg_schema.sql` | A KG táblái | igen |
-| `embedder/kg_lexicon.py` | Determinisztikus kinyerés, tő-alapú fogalom-felismerés | nem |
-| `embedder/kg_patterns.py` | Mintaalapú típusos fogalom–fogalom élek | nem |
-| `embedder/kg_cooccur.py` | Együttes előfordulási `RELATED` élek | nem |
-| `embedder/kg_out/patterns_verified.tsv` | A vak mintákon ellenőrzött típusos élek, a build bemenete | nem |
-| `embedder/kg_build.py` | KG-építés, fogalom-embedding | igen, kivéve `--dry-run` |
-| `embedder/kg_analysis.py` | Hálózati metrikák, összevetés a hivatkozási gráffal | igen, kivéve `--dry-run` |
-| `embedder/kg_rag.py` | A `kg` keresési mód | nem |
+| `embedder/kg/lexicon.py` | Determinisztikus kinyerés, tő-alapú fogalom-felismerés | nem |
+| `embedder/kg/patterns.py` | Mintaalapú típusos fogalom–fogalom élek | nem |
+| `embedder/kg/cooccur.py` | Együttes előfordulási `RELATED` élek | nem |
+| `embedder/kg/patterns_verified.tsv` | A vak mintákon ellenőrzött típusos élek, a build bemenete | nem |
+| `embedder/kg/build.py` | KG-építés, fogalom-embedding | igen, kivéve `--dry-run` |
+| `embedder/kg/analysis.py` | Hálózati metrikák, összevetés a hivatkozási gráffal | igen, kivéve `--dry-run` |
+| `embedder/kg/search.py` | A `kg` keresési mód | nem |
 
 ```bash
 # séma: mindig fájlból, a § és az ékezetek miatt
@@ -247,15 +247,15 @@ docker cp database/kg_schema.sql szakdoga_db:/tmp/kg_schema.sql
 docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -f /tmp/kg_schema.sql
 
 # próba írás nélkül
-docker compose run --rm embedder python /app/kg_build.py --dry-run
+docker compose run --rm embedder python /app/kg/build.py --dry-run
 
 # építés (minden futás új kg_runs sor)
-docker compose run --rm embedder python /app/kg_build.py
-docker compose run --rm embedder python /app/kg_analysis.py
+docker compose run --rm embedder python /app/kg/build.py
+docker compose run --rm embedder python /app/kg/analysis.py
 
 # historikus hatályállapot: a --date napján hatályos szövegből
-docker compose run --rm embedder python /app/kg_build.py --date 2018-01-01
-docker compose run --rm embedder python /app/kg_analysis.py --run-id <id>
+docker compose run --rm embedder python /app/kg/build.py --date 2018-01-01
+docker compose run --rm embedder python /app/kg/analysis.py --run-id <id>
 ```
 
 A `kg` mód a kérdés dátumáig kész legutóbbi `ready` futást használja (`snapshot_date <= dátum`); ha nincs ilyen, rerankra vált vissza. Historikus kereséshez ezért minden verzióváltás dátumára kell egy futás (lásd [Historikus keresés](#historikus-keresés)).
@@ -280,7 +280,7 @@ A teljes RAG pipeline egy fájlban. Természetes nyelvű kérdést kap, visszake
 | `rerank` | vektoros jelöltek + cross-encoder újrarangsorolás |
 | `mmr` | diverzitás-alapú válogatás |
 | `graphrag` | rerank seedek + a hivatkozási gráf szomszédai (`graph_rag.py`) |
-| `kg` | rerank seedek + a tudásgráf fogalmai, szakaszonként a kérdéshez legközelebbi chunk, 8 000 karakteres kerettel (`kg_rag.py`) |
+| `kg` | rerank seedek + a tudásgráf fogalmai, szakaszonként a kérdéshez legközelebbi chunk, 8 000 karakteres kerettel (`kg/search.py`) |
 
 Teszt kérdéssel:
 ```bash
@@ -316,7 +316,7 @@ A Streamlit-felület a http://localhost:8501 címen érhető el. A `rag.py` vagy
 
 A felület „Historikus keresés” kapcsolójával választott dátum `target_date`-ként megy a keresésbe; minden mód az azon a napon hatályos szövegből válaszol.
 
-- **Adat:** a `document_chunks` minden verzió szakaszait tartalmazza (`chunker.py --all-versions`, `embedder.py`), a `section_references` minden verzió hivatkozásait (`reference_extractor.py --all-versions`), és minden verzióváltás dátumára van `kg_runs` futás (`kg_build.py --date`).
+- **Adat:** a `document_chunks` minden verzió szakaszait tartalmazza (`chunker.py --all-versions`, `embedder.py`), a `section_references` minden verzió hivatkozásait (`reference_extractor.py --all-versions`), és minden verzióváltás dátumára van `kg_runs` futás (`kg/build.py --date`).
 - **Szűrés:** a vektoros keresés (`search_dense`, `search_hybrid`, és az erre épülő `rerank`, `mmr`, `rerank_budget`) csak a dátumon hatályos verzió chunkjait adja: `valid_from <= dátum` és (`valid_to IS NULL` vagy `valid_to >= dátum`). A `graphrag` a dátumon hatályos hivatkozási éleket és szomszéd-szövegeket, a `kg` a dátumig kész legutóbbi futást használja.
 - **Rangsor a `graphrag`-ban:** a PageRank csak akkor számít, ha van `graph_metrics` pillanatkép pontosan a dátumra; különben a futásidőben számolt be-fok dönt.
 - **Ellenőrzés:** a mai dátumra a visszakeresés a historikus adatok mellett bitre azonos a korábbival (a dátumfüggő `stats.graph.snapshot_matches` kivételével).
@@ -375,8 +375,8 @@ A 2026 novemberi állapot (a 2026-11-01-i hatályállapotra):
 | `section_references` | 1 108 (ma hatályos); `--all-versions` után 20 572 (48 verzió) |
 | `graph_metrics` | 622 |
 | `document_chunks` (mind vektorizálva) | 6 068 (ma hatályos); `--all-versions` után 121 996, 10 155 különböző szöveg |
-| `kg_build --dry-run`: csomópontok | 622 szakasz, 429 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
-| `kg_build --dry-run`: főbb élek | 3 239 `MENTIONS`, 992 `CITES`, 688 `ABOUT`, 301 `DEFINES` |
+| `kg/build.py --dry-run`: csomópontok | 622 szakasz, 429 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
+| `kg/build.py --dry-run`: főbb élek | 3 239 `MENTIONS`, 992 `CITES`, 688 `ABOUT`, 301 `DEFINES` |
 
 Ha a ma hatályos `document_chunks` 2 313, a `graph_metrics` 164, az azt jelenti, hogy kiesett az ÁFA. Tipikus ok egy `pending` vagy 0 szakaszos verzió a `data/afa` mappában: ezt választja a hatályossági szűrő, ha ez a legfrissebb a mai napra. A `parser.py` a szöveg nélküli (például nyomtatott vagy szkennelt) PDF-et kihagyja, és az ilyen fájl `pending` marad.
 

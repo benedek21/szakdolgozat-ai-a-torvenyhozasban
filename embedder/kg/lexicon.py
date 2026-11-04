@@ -368,7 +368,7 @@ def extract_amounts(text):
 # ------------------------------------------------------------------ idf
 
 # hub-fogalom: a törvény szakaszainak ennél nagyobb részében említett ("adó", "Adóalany"); egy helyen
-# definiálva (is_hub), a kg_rag (említés-jelölt) és a kg_cooccur (hub-kizárás) is ezt használja
+# definiálva (is_hub), a kg.search (említés-jelölt) és a kg.cooccur (hub-kizárás) is ezt használja
 HUB_MAX_DF_RATIO = 0.10
 
 def is_hub(df, n_sections):
@@ -395,6 +395,6 @@ def law_wide_concepts(nodes, topic):
             if n["type"] == "concept" and k.startswith(f"concept:{topic}:") and is_law_wide(n["props"])]
 
 def matcher_from_nodes(items, nodes):
-    # a tulajdonnév-jelölést (case_sensitive) a csomópont hordozza, így a build és a kg_rag ugyanazt az
+    # a tulajdonnév-jelölést (case_sensitive) a csomópont hordozza, így a build és a kg.search ugyanazt az
     # illesztőt építi fel; a ConceptMatcher indexe rendezett, az items sorrendje nem számít
     return ConceptMatcher(items, {k for k, _ in items if nodes[k]["props"].get("case_sensitive")})

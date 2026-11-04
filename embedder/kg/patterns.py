@@ -13,21 +13,21 @@
 # Fej-szabály: a szerepbe csak a szerep főnévi szerkezetének feje kerülhet; ha a fogalom után a
 # tartományban további szerkezeti tag áll ("a befektetési arany értékesítése", "Közösségen belüli
 # fuvarozás"), a fogalom csak jelző, nincs él (not_head).
-# A gráfba csak a vak mintán egyenként R-t kapott élek kerülnek (kg_out/patterns_verified.tsv),
+# A gráfba csak a vak mintán egyenként R-t kapott élek kerülnek (kg/patterns_verified.tsv),
 # a többi jelölt csak a build riportjában látszik.
 
 import re
 
-import kg_lexicon as lx
+from kg import lexicon as lx
 
 PATTERN_VERSION = "kgpat-v2"
 
-# a típusos fogalom–fogalom élek típusai; a felhasználási pontok (kg_rag, kg_analysis) erre szűrnek,
+# a típusos fogalom–fogalom élek típusai; a felhasználási pontok (kg.search, kg.analysis) erre szűrnek,
 # nem a method-ra
 RELATION_EDGE_TYPES = frozenset({"EXEMPTS", "SUBTYPE_OF", "EXCLUDES"})
 
 MAX_ROLE_TOKENS = 12             # ennél hosszabb szereptartomány nem lesz él (a fogalom nem a fej)
-EVIDENCE_CHARS = 320             # idézethossz; a kg_build és a kg_cooccur is ezt használja
+EVIDENCE_CHARS = 320             # idézethossz; a kg.build és a kg.cooccur is ezt használja
 
 _NEG = {"nem", "sem"}
 _DATIVE_RE = re.compile(r"(?:nak|nek)$")
@@ -365,7 +365,7 @@ def summarize(events):
     """Mintánként: illeszkedő mondatok, "ok" jelöltek, egyedi élek, eldobott jelöltek okonként.
 
     events: az extract() eseményei "topic" és "section_number" kulccsal kiegészítve.
-    Egyedi él = (src, dst, type, forrásszakasz), ahogy a kg_build az élt kulcsolja.
+    Egyedi él = (src, dst, type, forrásszakasz), ahogy a kg.build az élt kulcsolja.
     """
     out = {}
     for ev in events:

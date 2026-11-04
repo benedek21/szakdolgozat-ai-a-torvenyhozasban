@@ -3,8 +3,8 @@
 # A csak fogalmakból álló gráf külön riportot kap hubokkal és hubok nélkül (a Microsoft
 # prune_graph remove_ego_nodes megfelelője; hub = lx.is_hub: df / szakaszszám > lx.HUB_MAX_DF_RATIO).
 # Futtatás:
-#   docker compose run --rm embedder python /app/kg_analysis.py            # legutóbbi kész futás, kg_node_metrics-be ír
-#   docker compose run --rm embedder python /app/kg_analysis.py --dry-run  # csak riport
+#   docker compose run --rm embedder python /app/kg/analysis.py            # legutóbbi kész futás, kg_node_metrics-be ír
+#   docker compose run --rm embedder python /app/kg/analysis.py --dry-run  # csak riport
 
 import os
 import sys
@@ -17,14 +17,14 @@ import networkx as nx
 
 sys.path.insert(0, "/app")
 
-import kg_lexicon as lx
-import kg_rag
+from kg import lexicon as lx
+from kg import search as kg_search
 
 DB_URL = os.getenv("DATABASE_URL")
 ANALYSIS_EDGE_TYPES = {"MENTIONS", "ABOUT", "DEFINES", "DEFINED_USING", "SAME_TERM", "CITES", "REFERS_TO"}
 ANALYSIS_NODE_TYPES = {"section", "concept", "external_act"}   # a többinek nincs éle a fenti típusok között
-# a fogalom–fogalom gráf élei: a determinisztikus lexikai élek és a kg_rag közös típuskészlete
-CONCEPT_GRAPH_EDGE_TYPES = {"DEFINED_USING", "SAME_TERM"} | kg_rag.CONCEPT_EDGE_TYPES
+# a fogalom–fogalom gráf élei: a determinisztikus lexikai élek és a kg.search közös típuskészlete
+CONCEPT_GRAPH_EDGE_TYPES = {"DEFINED_USING", "SAME_TERM"} | kg_search.CONCEPT_EDGE_TYPES
 TOP_N = 15
 
 
@@ -41,7 +41,7 @@ def to_digraph(idx, edge_types=None):
 
     for src, edges in idx.out.items():
         for e in edges:
-            if edge_types and e["type"] not in edge_types and not kg_rag.is_concept_edge(e, idx.nodes):
+            if edge_types and e["type"] not in edge_types and not kg_search.is_concept_edge(e, idx.nodes):
                 continue
             add(src, e["dst"], e["type"])
             if e["type"] == "RELATED":          # irány nélküli él (src < dst csak tárolási sorrend)
@@ -142,8 +142,8 @@ def main():
     from psycopg2.extras import execute_values
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
-    run_id, snapshot = kg_rag.resolve_run(cur, args.run_id)
-    idx = kg_rag.load_index(cur, run_id, snapshot)
+    run_id, snapshot = kg_search.resolve_run(cur, args.run_id)
+    idx = kg_search.load_index(cur, run_id, snapshot)
     metrics, report = analyse(idx)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.dry_run:

@@ -1,15 +1,15 @@
 # Hibrid jogi tudásgráf — determinisztikus réteg (LLM nélkül).
 # Csomópontok: law, part, chapter, section, concept, external_act, amount.
 # Élek: PART_OF, DEFINES, ABOUT, MENTIONS, DEFINED_USING, SAME_TERM, CITES, REFERS_TO, STATES_AMOUNT,
-# valamint a mintaalapú fogalom–fogalom kapcsolatok (kg_patterns.py, method='regex'): EXEMPTS, SUBTYPE_OF,
-# EXCLUDES; a gráfba csak a vak mintán egyenként R-t kapott él (kg_out/patterns_verified.tsv, kézzel
+# valamint a mintaalapú fogalom–fogalom kapcsolatok (kg/patterns.py, method='regex'): EXEMPTS, SUBTYPE_OF,
+# EXCLUDES; a gráfba csak a vak mintán egyenként R-t kapott él (kg/patterns_verified.tsv, kézzel
 # ellenőrzött élkészlet) kerül, a többi csak a riportban;
-# és az együttes előfordulási réteg (kg_cooccur.py, method='cooccurrence'): RELATED, irány nélkül.
+# és az együttes előfordulási réteg (kg/cooccur.py, method='cooccurrence'): RELATED, irány nélkül.
 #
 # Előfeltétel: database/kg_schema.sql lefuttatva (lásd a fájl fejlécét).
 # Futtatás:
-#   docker compose run --rm embedder python /app/kg_build.py --dry-run      # csak statisztika, nem ír
-#   docker compose run --rm embedder python /app/kg_build.py                # új run + concept-embeddingek
+#   docker compose run --rm embedder python /app/kg/build.py --dry-run      # csak statisztika, nem ír
+#   docker compose run --rm embedder python /app/kg/build.py                # új run + concept-embeddingek
 
 import os
 import sys
@@ -20,9 +20,9 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, "/app")
 
-import kg_lexicon as lx
-import kg_patterns as kp
-import kg_cooccur as kc
+from kg import lexicon as lx
+from kg import patterns as kp
+from kg import cooccur as kc
 
 BUILDER_VERSION = "kg-det-v4"
 DB_URL = os.getenv("DATABASE_URL")
@@ -31,7 +31,7 @@ MAX_DEFINITION_CHARS = 1500
 CHAPTER_ABOUT_WEIGHT = 0.3       # a fejezetcím gyengébb téma-jel, mint a § feletti alcím
 MAX_EVIDENCE_CHARS = kp.EVIDENCE_CHARS
 AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg↔fogalom él csak kellően specifikus fogalomra
-VERIFIED_PATTERNS_FILE = "/app/kg_out/patterns_verified.tsv"   # a vak mintákon R-t kapott típusos élek
+VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"   # a vak mintákon R-t kapott típusos élek
 
 
 def load_verified(path=VERIFIED_PATTERNS_FILE):
@@ -258,7 +258,7 @@ class KGBuilder:
                 self.nodes[k]["props"].update(case_sensitive=True, upper_mid_sentence=[upper, total])
 
     def _mentions(self, by_law):
-        # a kg_rag ugyanezt építi, de külső jogszabály nélkül
+        # a kg.search ugyanezt építi, de külső jogszabály nélkül
         self._matchers = {t: kc.matcher_for(self.nodes, t) for t in by_law}
         df = Counter()
         n_docs = defaultdict(int)

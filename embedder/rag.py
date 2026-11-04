@@ -146,7 +146,7 @@ def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
 
 def _fill_budget(seeds, ranked, char_budget):
     # a seedek változatlanul elöl, utána a rangsor szakaszonként 1 chunkkal (az első előfordulás a legjobb pontú).
-    # Egész chunk vagy semmi: ami nem fér a build_context-hosszba, kimarad, és a következő jelölt jön (kg_rag emit).
+    # Egész chunk vagy semmi: ami nem fér a build_context-hosszba, kimarad, és a következő jelölt jön (kg.search emit).
     rows = list(seeds)
     seen = {(r[0], r[3]) for r in seeds}
     used = seed_chars = len(build_context(rows))
@@ -222,23 +222,23 @@ def search_graphrag(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_L
     return seeds + rows, gstats
 
 def search_kg(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, kg_variant=None):
-    # tudásgráf-mód: rerank seedek + fogalom-alapú bővítés (kg_rag.py); a tuple-szerződés változatlan
-    import kg_rag
+    # tudásgráf-mód: rerank seedek + fogalom-alapú bővítés (kg/search.py); a tuple-szerződés változatlan
+    from kg import search as kg_search
 
     seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
     if not seeds:
         return [], {"used": False, "fallback_rerank": False, "reason": "nincs seed"}
 
     seed_chars = sum(len(r[4]) for r in seeds)
-    budget = max(0, min(kg_rag.KG_CHAR_BUDGET, CONTEXT_CHAR_BUDGET - seed_chars))
-    rows, kstats = kg_rag.search_kg(cursor, query, embedding, seeds, law_filter=law_filter,
+    budget = max(0, min(kg_search.KG_CHAR_BUDGET, CONTEXT_CHAR_BUDGET - seed_chars))
+    rows, kstats = kg_search.search_kg(cursor, query, embedding, seeds, law_filter=law_filter,
                                     target_date=target_date, char_budget=budget, variant=kg_variant)
     kstats["seed_chars"] = seed_chars
     return seeds + rows, kstats
 
 def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode=SEARCH_MODE, kg_variant=None,
              char_budget=None):
-    # vissza: (sorok, stats | None); kg_variant csak a kg módra hat (kg_rag.KG_VARIANT_TYPES),
+    # vissza: (sorok, stats | None); kg_variant csak a kg módra hat (kg_search.KG_VARIANT_TYPES),
     # char_budget csak a rerank_budget módra (None esetén CONTEXT_CHAR_BUDGET)
     kw = {"law_filter": law_filter, "limit": limit, "target_date": target_date}
     if search_mode in (None, "dense"):

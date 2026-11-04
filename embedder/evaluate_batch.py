@@ -29,7 +29,7 @@ sys.path.insert(0, "/app")  # embedder mount /app alatt van a konténerben
 import rag
 import validator
 import retrieval_metrics as rm
-import kg_rag
+from kg import search as kg_search
 import paired_stats as ps
 
 GENERATOR_MODEL = "gemma3:4b"
@@ -38,7 +38,7 @@ SEARCH_MODES = ("rerank", "graphrag", "kg")
 CONTROL_MODES = ("rerank_budget", "rerank_matched")   # P0 méretkontroll, csak --modes-szal kérve fut
 GRAPH_MODES = ("graphrag", "kg")       # ezekben a gráfból jövő sor similarity-je None
 REPEATS = 2
-KG_VARIANTS = tuple(kg_rag.KG_VARIANT_TYPES)
+KG_VARIANTS = tuple(kg_search.KG_VARIANT_TYPES)
 # a rerank_matched változata a referencia neve; a keret a referencia-rekord context_chars-a
 MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
 

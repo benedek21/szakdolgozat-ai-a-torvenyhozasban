@@ -14,8 +14,8 @@ import datetime
 import threading
 from collections import defaultdict
 
-import kg_lexicon as lx
-import kg_patterns as kp
+from kg import lexicon as lx
+from kg import patterns as kp
 
 KG_MAX_CONCEPTS = 5
 KG_CONCEPT_MIN_SIM = 0.83        # vektoros fogalom-illesztés küszöbe
@@ -34,8 +34,8 @@ W_AMOUNT = 1.0
 W_CITES = 1.5
 W_COOC = 1.5                     # a kérdés két fogalmáról együtt szóló szakasz (rögzítve a mérés előtt)
 
-# a fogalom–fogalom élek közös típuskészlete: a mintaalapú típusos réteg (kg_patterns) és az együttes
-# előfordulási RELATED (kg_cooccur); a felhasználási pontok erre szűrnek, nem a method-ra
+# a fogalom–fogalom élek közös típuskészlete: a mintaalapú típusos réteg (kg.patterns) és az együttes
+# előfordulási RELATED (kg.cooccur); a felhasználási pontok erre szűrnek, nem a method-ra
 CONCEPT_EDGE_TYPES = kp.RELATION_EDGE_TYPES | {"RELATED"}
 
 # ablációs változatok (evaluate_batch --kg-variant): melyik fogalom–fogalom réteg él a lekérdezésben;
@@ -280,7 +280,7 @@ def resolve_run(cursor, run_id=None):
         cursor.execute("SELECT id, snapshot_date FROM kg_runs WHERE id = %s;", (run_id,))
         run = cursor.fetchone()
     if not run:
-        raise SystemExit("Hiba: nincs kész KG-futás. Előbb: kg_build.py")
+        raise SystemExit("Hiba: nincs kész KG-futás. Előbb: kg/build.py")
     return run
 
 def load_index(cursor, run_id, snapshot_date=None):

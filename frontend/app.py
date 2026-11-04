@@ -330,7 +330,7 @@ with st.sidebar:
         )
         st.info(f"Keresés: {search_date} állapot szerint")
         if selected_search_mode == "kg":
-            # a kg mód a dátumig kész legutóbbi KG-futást használja (kg_rag.latest_run), különben rerank
+            # a kg mód a dátumig kész legutóbbi KG-futást használja (kg_search.latest_run), különben rerank
             st.caption("Tudásgráf-mód: ha a dátumig nincs kész KG-futás, a keresés rerankra vált vissza.")
 
     st.divider()
