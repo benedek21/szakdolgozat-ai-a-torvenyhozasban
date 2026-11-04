@@ -1,5 +1,0 @@
-i	type	pattern	src	dst	topic	section	path	snapshot
-1	EXEMPTS	exempts	concept:AFA:terme értékesítés	concept:AFA:adó	AFA	112. §	(1) a)	2010-01-15
-2	SUBTYPE_OF	subtype	concept:SZJA:társas vállalkozás	concept:SZJA:munkáltató	SZJA	71. §	(6) a)	2011-01-15
-3	EXCLUDES	not_subtype	concept:SZJA:munkáltató	concept:SZJA:társas vállalkozás	SZJA	12/A. §	(3)	2016-01-15
-4	SUBTYPE_OF	subtype	concept:SZJA:társas vállalkozás	concept:SZJA:munkáltató	SZJA	71. §	(5) a)	2019-01-15

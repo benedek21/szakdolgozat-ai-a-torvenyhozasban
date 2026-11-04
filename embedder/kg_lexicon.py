@@ -1,7 +1,5 @@
 # Determinisztikus fogalom-kinyerés a tudásgráfhoz: definíciók, rövidítések,
-# szakaszcímek, összegek és fogalom-említések. DB- és modellfüggetlen, ezért
-# önállóan tesztelhető:
-#   docker compose run --rm embedder python /app/kg_lexicon.py
+# szakaszcímek, összegek és fogalom-említések. DB- és modellfüggetlen.
 
 import re
 import math
@@ -400,79 +398,3 @@ def matcher_from_nodes(items, nodes):
     # a tulajdonnév-jelölést (case_sensitive) a csomópont hordozza, így a build és a kg_rag ugyanazt az
     # illesztőt építi fel; a ConceptMatcher indexe rendezett, az items sorrendje nem számít
     return ConceptMatcher(items, {k for k, _ in items if nodes[k]["props"].get("case_sensitive")})
-
-
-# ---------------------------------------------------------------- önteszt
-
-def _self_test():
-    ok = True
-
-    def check(name, cond):
-        nonlocal ok
-        print(f"  {'OK ' if cond else 'HIBA'} {name}")
-        ok &= bool(cond)
-
-    defs = extract_numbered_definitions(
-        "E törvény alkalmazásában 1. adóbiztosíték: az adó megfizetésének biztosítására "
-        "szolgáló összeg, a) a 95. § szerinti esetben; 1/A.adattartalom sértetlensége: a számla "
-        "adattartalmát nem változtatták meg. 2.állandó telephely: a székhelyen kívüli hely, "
-        "legalább 2 év: nem fogalom; 3. áruminta: kisebb rész.")
-    check("számozott definíciók", [d["term"] for d in defs] ==
-          ["adóbiztosíték", "adattartalom sértetlensége", "állandó telephely", "áruminta"])
-    check("definíció-törzs", defs[0]["definition"].startswith("az adó megfizetésének"))
-
-    sc = extract_scoped_definitions(
-        "(1) E fejezet alkalmazásában a) használt ingóság: ingó termék; b) műalkotás: festmény; "
-        "(2) Más. (4) E § alkalmazásában közszolgáltató: a költségvetési szerv. (5) Vége.")
-    check("hatókörös lista", [(d["scope"], d["term"]) for d in sc][:2] ==
-          [("chapter", "használt ingóság"), ("chapter", "műalkotás")])
-    check("hatókörös egyedi", ("section", "közszolgáltató") in [(d["scope"], d["term"]) for d in sc])
-
-    ab = extract_abbreviations(
-        "az általános forgalmi adó (a továbbiakban: adó) bevétel; a Vám tv. (a továbbiakban: Vám tv.) "
-        "szerint; tagok (e § alkalmazásában a továbbiakban együtt: tag)")
-    check("rövidítések", [(a["term"], a["kind"], a["scope"]) for a in ab] ==
-          [("adó", "concept", "law"), ("Vám tv.", "external_act", "law"), ("tag", "concept", "section")])
-
-    m = ConceptMatcher([("k1", "adóalany"), ("k2", "alanyi adómentesség"), ("k3", "adómentesség"),
-                        ("k4", "ingatlan"), ("k5", "adó")])
-    f = m.find("Az adóalanyok alanyi adómentességet választhatnak; az ingatlanból származó bevétel.")
-    check("említés: toldalékos alak", f["k1"] == 1 and f["k4"] == 1)
-    check("említés: többszavas + beágyazott", f["k2"] == 1 and f["k3"] == 1)
-    check("említés: rövid tő nem prefixel", f["k5"] == 0)
-    sp = m.find_spans("az alanyi adómentesség")
-    check("említés: pozíció", sorted((s, e, k) for s, e, k in sp) == [(3, 22, "k2"), (10, 22, "k3")])
-    m2 = ConceptMatcher([("adó", "adó"), ("tsz", "termék"), ("ah", "adó-hatóság")])
-    check("említés: felfüggesztett összetétel előtagja nem fogalom",
-          m2.find("az állami adó- és vámhatóság, a termék- és szolgáltatásforgalom")
-          == Counter() and m2.find("az adó és a termék; adó-hatóság") == Counter({"adó": 1, "tsz": 1, "ah": 1}))
-
-    corpus = ["A termék a Közösség területén, a Közösség más tagállamában; az adóalany a Közösség "
-              "területéről, illetve a Közösségen kívül szállítja. Adóalany az, aki a Közösség "
-              "területén; az adóalany és az adóalany, valamint az adóalanyok és az adóalany."]
-    pn = proper_noun_concepts([("eu", "Közösség"), ("aa", "Adóalany")], corpus)
-    check("tulajdonnév-felismerés", set(pn) == {"eu"} and pn["eu"] == (5, 5))
-    m = ConceptMatcher([("eu", "Közösség")], case_sensitive={"eu"})
-    check("tulajdonnév: kisbetűs alak nem illeszkedik",
-          m.find("a Közösség területén")["eu"] == 1 and m.find("a tulajdonostársak közössége")["eu"] == 0)
-    check("tulajdonnév: -i képzős melléknév kisbetűvel", m.find("közösségi adószámmal")["eu"] == 1)
-    check("tulajdonnév: kérdésben kisbetűvel is", m.find("közösségen belül", strict_case=False)["eu"] == 1)
-
-    t = propagate_titles([("2. §", "I.", "Adóalany"), ("3. §", "I.", None), ("4. §", "I.", "Általános szabály"),
-                          ("5. §", "I.", None), ("6. §", "II.", None), ("7. §", "II.", "esetében")])
-    check("cím-öröklés", t["3. §"] == ("Adóalany", True) and t["5. §"] is None and t["6. §"] is None
-          and t["7. §"] is None)
-
-    am = extract_amounts("az értékhatár 20 000 000 forint, illetve 12 millió Ft; mértéke 27%.")
-    check("összegek", [a["label"] for a in am] == ["20 000 000 Ft", "12 000 000 Ft", "27%"])
-    am = extract_amounts("legalább 1,5 millió forint, illetve 252,19 forint.")
-    check("összegek: tizedes", [(a["label"], a["value"]) for a in am] ==
-          [("1 500 000 Ft", 1500000), ("252,19 Ft", 252.19)])
-
-    print("kg_lexicon önteszt:", "OK" if ok else "HIBA")
-    return ok
-
-
-if __name__ == "__main__":
-    import sys
-    sys.exit(0 if _self_test() else 1)

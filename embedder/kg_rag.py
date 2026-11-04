@@ -18,7 +18,7 @@ import kg_lexicon as lx
 import kg_patterns as kp
 
 KG_MAX_CONCEPTS = 5
-KG_CONCEPT_MIN_SIM = 0.83        # vektoros fogalom-illesztés küszöbe — a gold kérdéseken kalibrálandó
+KG_CONCEPT_MIN_SIM = 0.83        # vektoros fogalom-illesztés küszöbe
 KG_MAX_SECTIONS = 6
 KG_MAX_DEFINITIONS = 3
 KG_DEF_MAX_CHARS = 700
@@ -48,8 +48,7 @@ KG_VARIANT_TYPES = {
 }
 
 def is_concept_edge(e, nodes):
-    # a "PART_OF" név a szerkezeti éleken (szakasz → fejezet → törvény) is szerepel, ezért a végpontoknak
-    # is fogalomnak kell lenniük
+    # a típus mellett a végpontoknak is fogalomnak kell lenniük
     return (e["type"] in CONCEPT_EDGE_TYPES and nodes.get(e["src"], {}).get("type") == "concept"
             and nodes.get(e["dst"], {}).get("type") == "concept")
 

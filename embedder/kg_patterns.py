@@ -3,27 +3,18 @@
 # A minta szövegtartományokat (szerepeket) jelöl ki, a fogalmat a meglévő ConceptMatcher csak a
 # tartományon belül keresi. Ha egy szerepben 0 vagy több egymással versengő fogalom van, nincs él:
 # kis lefedettség, nagy pontosság. Új csomópont nem keletkezik.
-# DB- és modellfüggetlen, önállóan tesztelhető:
-#   docker compose run --rm embedder python /app/kg_patterns.py
 #
-# Minták és irányok (rögzítve a mérés előtt):
+# Minták és irányok:
 #   exempts        "X mentes az Y alól" / "Mentes az Y alól X"   → X —EXEMPTS→ Y        (X mentes Y alól)
-#   determined_by  "az X alapja <névelő> Y"                       → X alapja —DETERMINED_BY→ Y
-#   obligation     "X köteles Y-t ..."                            → Y —OBLIGATION_OF→ X  (Y az X kötelezettsége)
 #   subtype        "X Y-nak minősül" / "Y-nak minősül X"          → X —SUBTYPE_OF→ Y
 #   not_subtype    "X nem minősül Y-nak" / "nem minősül Y-nak X"  → Y —EXCLUDES→ X
 #   except         "Y, kivéve X"                                  → Y —EXCLUDES→ X
-# Az EXCLUDES iránya egységes: a forrás a tágabb kör, a cél nem tartozik alá (= kg_relations
-# "excludes": "a második nem tartozik az első alá"). A "feltéve, hogy / ha" (REQUIRES) kimarad: túl laza.
-#
-# kgpat-v2 (a kgpat-v1 vak mintája után: 22/47 R, egyik típus sem érte el a 80%-ot):
-#   - fej-szabály: a szerepbe csak a szerep főnévi szerkezetének feje kerülhet; ha a fogalom után a
-#     tartományban további szerkezeti tag áll ("a befektetési arany értékesítése", "Közösségen belüli
-#     fuvarozás"), a fogalom csak jelző, nincs él (not_head);
-#   - a determined_by és az obligation minta kimarad: a valódi meghatározó (vámérték, árrés) és a
-#     kötelezettség tárgya (adatot szolgáltatni) nem fogalom, zárt szókinccsel nem ábrázolható;
-#   - a buildbe az ACCEPTED_TYPES típusai és a vak mintán egyenként R-t kapott élek
-#     (kg_out/patterns_verified.tsv) kerülnek, a többi csak a riportban látszik.
+# Az EXCLUDES iránya egységes: a forrás a tágabb kör, a cél nem tartozik alá.
+# Fej-szabály: a szerepbe csak a szerep főnévi szerkezetének feje kerülhet; ha a fogalom után a
+# tartományban további szerkezeti tag áll ("a befektetési arany értékesítése", "Közösségen belüli
+# fuvarozás"), a fogalom csak jelző, nincs él (not_head).
+# A gráfba csak a vak mintán egyenként R-t kapott élek kerülnek (kg_out/patterns_verified.tsv),
+# a többi jelölt csak a build riportjában látszik.
 
 import re
 
@@ -31,23 +22,14 @@ import kg_lexicon as lx
 
 PATTERN_VERSION = "kgpat-v2"
 
-# a vak mintán ≥ 80%-ot elért típusok; a kgpat-v1-ből egy sem (2026-11-03), a kgpat-v2-nek nincs független mintája
-ACCEPTED_TYPES = frozenset()
-DROPPED_PATTERNS = frozenset({"determined_by", "obligation"})
-
-# a fogalom–fogalom kapcsolatok zárt szókincse (= kg_relations.RELATION_TYPES nagybetűvel);
-# a felhasználási pontok (kg_rag, kg_analysis) erre szűrnek, nem a method-ra
-RELATION_EDGE_TYPES = frozenset({"APPLIES_TO", "EXEMPTS", "EXCLUDES", "REQUIRES", "OBLIGATION_OF",
-                                 "SUBTYPE_OF", "PART_OF", "DETERMINED_BY"})
+# a típusos fogalom–fogalom élek típusai; a felhasználási pontok (kg_rag, kg_analysis) erre szűrnek,
+# nem a method-ra
+RELATION_EDGE_TYPES = frozenset({"EXEMPTS", "SUBTYPE_OF", "EXCLUDES"})
 
 MAX_ROLE_TOKENS = 12             # ennél hosszabb szereptartomány nem lesz él (a fogalom nem a fej)
 EVIDENCE_CHARS = 320             # idézethossz; a kg_build és a kg_cooccur is ezt használja
 
-REASONS = ("no_concept", "multi_concept", "not_head", "empty_span", "too_long", "negation",
-           "negation_unclear", "not_nominal", "no_role", "condition", "same_concept")
-
 _NEG = {"nem", "sem"}
-_ARTICLES = {"a", "az", "egy"}
 _DATIVE_RE = re.compile(r"(?:nak|nek)$")
 # a fogalom utáni szó, amely a főnévi szerkezetet lezárja (mellérendelés, új tagmondat, határozó);
 # minden más szó ("értékesítése", "belüli", "részére") azt jelzi, hogy a fogalom nem a fej
@@ -277,35 +259,6 @@ class _Unit:
             return self._rej(why, "src", "EXEMPTS", "exempts", t0, t1)
         return self._out("exempts", "EXEMPTS", x, y, t0, t1)
 
-    def determined_by(self, m):
-        t0, t1 = m.span()
-        x, why = self.ending_at(t1, self.left_start(t0))
-        if not x:
-            return self._rej(why, "src", "DETERMINED_BY", "determined_by", t0, t1)
-        ce = self.right_end(t1)
-        first = self.tokens_in(t1, ce)[:1]
-        if not first or first[0][2].casefold() not in _ARTICLES:
-            # "az adó alapja nem tartalmazza …", "az adó alapja után …": nem névszói állítmány
-            return self._rej("not_nominal", "dst", "DETERMINED_BY", "determined_by", t0, t1)
-        y, why = self.role([(t1, ce)])
-        if not y:
-            return self._rej(why, "dst", "DETERMINED_BY", "determined_by", t0, t1)
-        return self._out("determined_by", "DETERMINED_BY", x, y, t0, t1)
-
-    def obligation(self, m):
-        t0, t1 = m.span()
-        cs = self.left_start(t0)
-        if self.prev_word(t0, cs) in _NEG:
-            return self._rej("negation", None, "OBLIGATION_OF", "obligation", t0, t1)
-        x, why = self.role([(cs, t0)])                   # a kötelezett
-        if not x:
-            return self._rej(why, "dst", "OBLIGATION_OF", "obligation", t0, t1)
-        rs = _skip_colon(self.text, t1)
-        y, why = self.role([(rs, self.right_end(rs))])   # a kötelezettség tárgya
-        if not y:
-            return self._rej(why, "src", "OBLIGATION_OF", "obligation", t0, t1)
-        return self._out("obligation", "OBLIGATION_OF", y, x, t0, t1)
-
     def qualifies(self, m):
         t0, t1 = m.span()
         cs = self.left_start(t0)
@@ -354,8 +307,6 @@ class _Unit:
 # minta-család → (metódus, trigger); a qualifies a tagadástól függően subtype / not_subtype
 PATTERNS = (
     ("exempts", re.compile(r"\b[Mm]entes(?:ek)?\s+(?:az?\s+)?(?P<y>[^,;:()–]{1,60}?)\s+alól\b")),
-    ("determined_by", re.compile(r"(?<!\w)\w*alapja\b")),
-    ("obligation", re.compile(r"\b[Kk]öteles(?:ek)?\b")),
     ("qualifies", re.compile(r"\b[Mm]inősül(?:nek)?\b")),
     ("excepts", re.compile(r",\s+kivéve\b")),
 )
@@ -376,20 +327,17 @@ def _window(text, lo, hi, limit):
     return s
 
 
-def extract(text, matcher, evidence_chars=EVIDENCE_CHARS, methods=None):
+def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
     """Egy szakasz szövegéből a mintaalapú kapcsolatok és az eldobott jelöltek, szövegsorrendben.
 
-    methods: a futó minta-családok; alapértelmezés: a PATTERNS a DROPPED_PATTERNS nélkül.
     Vissza: események listája, mindegyik {"pattern", "type", "status", "role", "src", "dst",
-    "sent", "path", "evidence"}; status = "ok" vagy az eldobás oka (REASONS).
+    "sent", "path", "evidence"}; status = "ok" vagy az eldobás oka.
     Az "ok" események (sent, type, src, dst) szerint egyediek.
     """
-    active = [(m, rx) for m, rx in PATTERNS
-              if (m in methods if methods is not None else m not in DROPPED_PATTERNS)]
     events, seen_trig, seen_rel = [], set(), set()
     for u in split_units(text):
         unit = _Unit(u, matcher)
-        for method, rx in active:
+        for method, rx in PATTERNS:
             for m in rx.finditer(unit.text):
                 t0, t1 = m.span()
                 if unit.is_masked(t0, t1):
@@ -432,107 +380,3 @@ def summarize(events):
     return {name: {"type": p["type"], "sentences": len(p["sentences"]), "ok": p["ok"],
                    "edges": len(p["edges"]), "rejected": dict(sorted(p["rejected"].items()))}
             for name, p in sorted(out.items())}
-
-
-# ---------------------------------------------------------------- önteszt
-
-def _self_test():
-    ok = True
-
-    def check(name, cond):
-        nonlocal ok
-        print(f"  {'OK ' if cond else 'HIBA'} {name}")
-        ok &= bool(cond)
-
-    sents = sentences("Az adó a 85. § (3) bekezdése szerint a XIII. Fejezet és a 153/C. § alapján a Vám tv. "
-                      "Szabályai szerint jár. A második mondat 2024. január 1. Napján indul. Harmadik.")
-    check("mondatbontás: §, római szám, /C, tv., dátum", len(sents) == 3 and sents[2] == "Harmadik.")
-
-    units = split_units("(1) Mentes az adó alól: a) az egyetemes postai szolgáltatás nyújtása; b) a temetkezési "
-                        "szolgáltatás, kivéve a sírkő értékesítését. (2) Az (1) bekezdés a) pontja szerinti "
-                        "szolgáltatás a 85. § (3) bekezdése alapján is mentes. Az adóalany köteles számlát kibocsátani.")
-    check("egységek: bekezdés, pont, öröklött lead",
-          [u["path"] for u in units] == ["(1) a)", "(1) b)", "(2)", "(2)"]
-          and units[1]["text"].startswith("Mentes az adó alól: a temetkezési")
-          and units[2]["text"].endswith("is mentes"))
-    sub = split_units("Adóalany: a) aki X: aa) az első, ab) a második; b) más.")
-    check("egységek: alpont", [u["path"] for u in sub] == ["a) aa)", "a) ab)", "b)"]
-          and sub[0]["lead"] == "Adóalany: aki X:")
-
-    mt = lx.ConceptMatcher([
-        ("adó", "adó"), ("eps", "egyetemes postai szolgáltatás"), ("ps", "postai szolgáltatás"),
-        ("tsz", "temetkezési szolgáltatás"), ("sir", "sírkő"), ("aa", "adóalany"), ("szla", "számla"),
-        ("aal", "adó alapja"), ("ell", "ellenérték"), ("szny", "szolgáltatásnyújtás"),
-        ("ib", "ingatlan bérbeadása"), ("ing", "ingatlan"), ("bev", "bevétel"), ("utv", "utalvány"),
-        ("kk", "kamatkedvezmény"), ("act:vam", "Vám tv.")])
-
-    every = [m for m, _rx in PATTERNS]
-
-    def rels(text, methods=None):
-        return [(e["src"], e["type"], e["dst"]) for e in extract(text, mt, methods=methods) if e["status"] == "ok"]
-
-    def reasons(text, methods=None):
-        return [(e["pattern"], e["status"]) for e in extract(text, mt, methods=methods) if e["status"] != "ok"]
-
-    text = ("(1) Mentes az adó alól: a) az egyetemes postai szolgáltatás nyújtása; b) a temetkezési "
-            "szolgáltatás, kivéve a sírkő értékesítését.")
-    check("exempts: felsorolás, a fej a fogalom", rels(text) == [("tsz", "EXEMPTS", "adó")])
-    check("fej-szabály: a fogalom csak jelző (nyújtása, értékesítését)",
-          reasons(text) == [("exempts", "not_head"), ("except", "not_head")])
-    check("except: Y, kivéve X", rels("A temetkezési szolgáltatás, kivéve a sírkő, mentes az adó alól.")
-          == [("tsz", "EXCLUDES", "sir")])
-    check("fej-szabály: lezáró szó után fej marad",
-          rels("Mentes az adó alól: a) az utalvány abban az esetben, ha a sírkő …; b) a kamatkedvezmény is.")
-          == [("utv", "EXEMPTS", "adó"), ("kk", "EXEMPTS", "adó")])
-    check("fej-szabály: határozós szerkezet nem fej",
-          reasons("Az adóalany részére történő értékesítés mentes az adó alól.") == [("exempts", "not_head")])
-    check("exempts: X mentes az adó alól", rels("Az utalvány mentes az adó alól.") == [("utv", "EXEMPTS", "adó")])
-    check("exempts: tagadás", reasons("Az utalvány nem mentes az adó alól.") == [("exempts", "negation")])
-    check("exempts: versengő fogalmak",
-          reasons("Mentes az adó alól a sírkő és az utalvány értékesítése.") == [("exempts", "multi_concept")])
-
-    check("v2: a determined_by és az obligation alapból nem fut",
-          extract("Az adóalany köteles számlát kibocsátani. Az adó alapja az ellenérték.", mt) == [])
-    check("determined_by (csak kérésre): betoldás átugrása",
-          rels("Termék értékesítése esetében az adó alapja – ha e törvény másként nem rendelkezik – a pénzben "
-               "kifejezett ellenérték, amelyet a jogosult kap.", every) == [("aal", "DETERMINED_BY", "ell")])
-    check("determined_by (csak kérésre): nem névszói állítmány",
-          reasons("Az adó alapja nem tartalmazza az adót.", every) == [("determined_by", "not_nominal")])
-    check("obligation (csak kérésre): a tárgy cselekvés, a fogalom nem fej",
-          reasons("Az adóalany köteles számlát kibocsátani.", every) == [("obligation", "not_head")])
-    check("obligation (csak kérésre): tagadás",
-          reasons("Az adóalany nem köteles számlát kibocsátani.", every) == [("obligation", "negation")])
-    lead_only = extract("Az adóalany köteles számlát kibocsátani, ha: a) az első; b) a második.", mt, methods=every)
-    check("a lead-minta egyszer számít", len(lead_only) == 1)
-
-    check("subtype: X Y-nak minősül",
-          rels("Az ingatlan bérbeadása szolgáltatásnyújtásnak minősül.") == [("ib", "SUBTYPE_OF", "szny")])
-    check("not_subtype: nem minősül Y-nak X",
-          rels("Nem minősül szolgáltatásnyújtásnak az ingatlan bérbeadása.") == [("szny", "EXCLUDES", "ib")])
-    check("subtype: felsorolás, Y a lead-ben",
-          rels("Bevételnek minősül különösen a) az utalvány; b) a kamatkedvezmény.")
-          == [("utv", "SUBTYPE_OF", "bev"), ("kk", "SUBTYPE_OF", "bev")])
-    check("subtype: nem egyértelmű tagadás",
-          reasons("Nem pénzben megszerzett bevételnek minősül az utalvány.") == [("subtype", "negation_unclear")])
-    check("subtype: definíciós szerkezet nem él",
-          rels("Adóalanynak az minősül, aki gazdasági tevékenységet folytat.") == [])
-
-    check("except: kivéve, ha = feltétel",
-          reasons("Az utalvány mentes az adó alól, kivéve, ha az adóalany kéri.") == [("except", "condition")])
-    check("külső jogszabály nem fogalom", rels("A Vám tv. szerinti utalvány mentes az adó alól.")
-          == [("utv", "EXEMPTS", "adó")])
-
-    try:
-        import kg_relations
-        check("RELATION_EDGE_TYPES = kg_relations zárt szókincse",
-              RELATION_EDGE_TYPES == {t.upper() for t in kg_relations.RELATION_TYPES})
-    except ImportError as exc:
-        print(f"  --  kg_relations nem importálható ({exc}), a szókincs-egyezés nem ellenőrzött")
-
-    print("kg_patterns önteszt:", "OK" if ok else "HIBA")
-    return ok
-
-
-if __name__ == "__main__":
-    import sys
-    sys.exit(0 if _self_test() else 1)

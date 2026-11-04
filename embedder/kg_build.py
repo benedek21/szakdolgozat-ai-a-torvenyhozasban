@@ -2,10 +2,9 @@
 # Csomópontok: law, part, chapter, section, concept, external_act, amount.
 # Élek: PART_OF, DEFINES, ABOUT, MENTIONS, DEFINED_USING, SAME_TERM, CITES, REFERS_TO, STATES_AMOUNT,
 # valamint a mintaalapú fogalom–fogalom kapcsolatok (kg_patterns.py, method='regex'): EXEMPTS, SUBTYPE_OF,
-# EXCLUDES; a gráfba csak a vak mintán átment típus (kp.ACCEPTED_TYPES) vagy a vak mintán egyenként R-t
-# kapott él (kg_out/patterns_verified.tsv, kézzel ellenőrzött élkészlet) kerül, a többi csak a riportban;
+# EXCLUDES; a gráfba csak a vak mintán egyenként R-t kapott él (kg_out/patterns_verified.tsv, kézzel
+# ellenőrzött élkészlet) kerül, a többi csak a riportban;
 # és az együttes előfordulási réteg (kg_cooccur.py, method='cooccurrence'): RELATED, irány nélkül.
-# Az LLM-es kapcsolattipizálás (kg_relations.py) lezárt negatív eredmény, nem része a buildnek.
 #
 # Előfeltétel: database/kg_schema.sql lefuttatva (lásd a fájl fejlécét).
 # Futtatás:
@@ -25,15 +24,14 @@ import kg_lexicon as lx
 import kg_patterns as kp
 import kg_cooccur as kc
 
-BUILDER_VERSION = "kg-det-v4"     # v2: tulajdonnév-jellegű fogalmak nagybetűs illesztése; v3: mintaalapú kapcsolatok;
-                                  # v4: együttes előfordulási RELATED élek
+BUILDER_VERSION = "kg-det-v4"
 DB_URL = os.getenv("DATABASE_URL")
 
 MAX_DEFINITION_CHARS = 1500
 CHAPTER_ABOUT_WEIGHT = 0.3       # a fejezetcím gyengébb téma-jel, mint a § feletti alcím
 MAX_EVIDENCE_CHARS = kp.EVIDENCE_CHARS
 AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg↔fogalom él csak kellően specifikus fogalomra
-VERIFIED_PATTERNS_FILE = "/app/kg_out/patterns_verified.tsv"   # kg_out/patterns_verified.py állítja elő
+VERIFIED_PATTERNS_FILE = "/app/kg_out/patterns_verified.tsv"   # a vak mintákon R-t kapott típusos élek
 
 
 def load_verified(path=VERIFIED_PATTERNS_FILE):
@@ -296,7 +294,7 @@ class KGBuilder:
                     if ev["status"] != "ok":
                         continue
                     verified_by = self.verified.get((ev["type"], ev["src"], ev["dst"], ev["evidence"]))
-                    ev["in_graph"] = ev["type"] in kp.ACCEPTED_TYPES or verified_by is not None
+                    ev["in_graph"] = verified_by is not None
                     if ev["in_graph"]:
                         self.edge(ev["src"], ev["dst"], ev["type"], "regex", evidence=ev["evidence"],
                                   source=(s["law_id"], s["section_number"]), pattern=ev["pattern"],
@@ -469,13 +467,9 @@ def _print_report(builder):
     _print_patterns(builder, st["patterns"])
     _print_cooccurrence(builder)
 
-PATTERN_SAMPLE_SEED = 20261102
-
-def _print_patterns(builder, summary, k=5):
-    import random
+def _print_patterns(builder, summary):
     events = builder.pattern_events
-    print(f"\nMintaalapú kapcsolatok ({kp.PATTERN_VERSION}; a buildbe kerülő típusok: "
-          f"{', '.join(sorted(kp.ACCEPTED_TYPES)) or 'egy sem'}):")
+    print(f"\nMintaalapú kapcsolatok ({kp.PATTERN_VERSION}; a gráfba csak az ellenőrzött élek kerülnek):")
     print(f"  {'minta':<14} {'típus':<14} {'mondat':>6} {'ok':>5} {'él':>5}  eldobva okonként")
     for name, p in summary.items():
         rej = ", ".join(f"{r}={n}" for r, n in sorted(p["rejected"].items(), key=lambda x: (-x[1], x[0])))
@@ -492,18 +486,9 @@ def _print_patterns(builder, summary, k=5):
           f"{kp.PATTERN_VERSION} kinyeri: {len(matched & set(builder.verified))})")
     for e in sorted(in_graph, key=lambda e: (e["topic"], lx.section_sort_key(e["section_number"]), e["type"])):
         print(f"    {label(e['src'])} —{e['type']}→ {label(e['dst'])}   [{e['topic']} {e['section_number']} "
-              f"{e['path']}; {builder.verified.get((e['type'], e['src'], e['dst'], e['evidence']), 'típus')}]")
+              f"{e['path']}; {builder.verified[(e['type'], e['src'], e['dst'], e['evidence'])]}]")
 
-    rng = random.Random(PATTERN_SAMPLE_SEED)
-    for name in summary:
-        oks = [e for e in events if e["pattern"] == name and e["status"] == "ok"]
-        print(f"\n  [{name}] {len(oks)} jelöltből {min(k, len(oks))} véletlen példa (seed {PATTERN_SAMPLE_SEED}):")
-        for e in sorted(rng.sample(oks, min(k, len(oks))), key=lambda e: (e["topic"], lx.section_sort_key(e["section_number"]))):
-            print(f"    {label(e['src'])} —{e['type']}→ {label(e['dst'])}   [{e['topic']} {e['section_number']} {e['path']}]")
-            print(f"      „{e['evidence']}”")
-
-def _print_cooccurrence(builder, top=15, k=10):
-    import random
+def _print_cooccurrence(builder, top=15):
     import statistics
     rep = builder.cooc_report
     edges = builder.cooc_edges
@@ -536,18 +521,11 @@ def _print_cooccurrence(builder, top=15, k=10):
     print("  legnagyobb fokszámú fogalmak: " + ", ".join(
         f"{label(c)} ({d})" for c, d in sorted(deg.items(), key=lambda x: (-x[1], x[0]))[:10]))
 
-    def show(e):
+    print(f"\n  Top {top} él PMI szerint:")
+    for e in sorted(edges, key=lambda e: (-e["pmi"], e["src"], e["dst"]))[:top]:
         print(f"    {label(e['src'])} — {label(e['dst'])}   pmi={e['pmi']:.3e} count={e['count']} "
               f"[{e['topic']} {e['section_number']} {e['path']}; {len(e['sections'])} szakasz]")
         print(f"      „{e['evidence']}”")
-
-    print(f"\n  Top {top} él PMI szerint:")
-    for e in sorted(edges, key=lambda e: (-e["pmi"], e["src"], e["dst"]))[:top]:
-        show(e)
-    rng = random.Random(PATTERN_SAMPLE_SEED)
-    print(f"\n  {min(k, len(edges))} véletlen él (seed {PATTERN_SAMPLE_SEED}):")
-    for e in rng.sample(edges, min(k, len(edges))):
-        show(e)
 
 def main():
     ap = argparse.ArgumentParser(description="Hibrid jogi tudásgráf — determinisztikus réteg")
@@ -584,7 +562,6 @@ def main():
               "matcher": {"min_prefix": lx.ConceptMatcher.MIN_PREFIX, "max_extra": lx.ConceptMatcher.MAX_EXTRA,
                           "proper_min_share": lx.PROPER_MIN_SHARE, "proper_min_count": lx.PROPER_MIN_COUNT},
               "patterns": {"version": kp.PATTERN_VERSION, "max_role_tokens": kp.MAX_ROLE_TOKENS,
-                           "accepted_types": sorted(kp.ACCEPTED_TYPES), "dropped": sorted(kp.DROPPED_PATTERNS),
                            "verified_file": os.path.basename(VERIFIED_PATTERNS_FILE),
                            "verified_entries": len(builder.verified),
                            "verified_in_graph": sum(1 for e in builder.pattern_events if e.get("in_graph"))},

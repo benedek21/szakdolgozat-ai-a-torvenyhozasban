@@ -222,15 +222,17 @@ docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -c "REINDEX INDEX id
 
 ## Tudásgráf (KG)
 
-A hivatkozási gráf mellé épülő hibrid jogi tudásgráf a projekt jelenlegi prioritása. A fogalmakat determinisztikus kinyerés adja (értelmező rendelkezések, „a továbbiakban” rövidítések, alcímek, összegek); az LLM csak a megadott fogalmak közti kapcsolatot tipizálja, zárt listából, és csak szó szerint igazolt szövegrészlettel kerülhet él a gráfba. Az ontológia, a döntések és a mérési terv: [`KG_TERV.md`](KG_TERV.md).
+A hivatkozási gráf mellé épülő hibrid jogi tudásgráf a projekt jelenlegi prioritása. A fogalmakat determinisztikus kinyerés adja (értelmező rendelkezések, „a továbbiakban” rövidítések, alcímek, összegek). A fogalom–fogalom élek két rétegből jönnek: együttes előfordulás (`RELATED`, PMI-súllyal) és mintaalapú típusos élek, amelyekből csak a vak mintán egyenként ellenőrzöttek kerülnek a gráfba. Él csak szó szerint igazolt szövegrészlettel kerülhet be; az LLM-es kapcsolattipizálás lezárt negatív eredmény. Az ontológia, a döntések és a mérési terv: [`KG_TERV.md`](KG_TERV.md).
 
 | Fájl | Szerep | DB-be ír? |
 | :--- | :--- | :--- |
 | `database/kg_schema.sql` | A KG táblái | igen |
-| `embedder/kg_lexicon.py` | Determinisztikus kinyerés, tő-alapú fogalom-felismerés, önteszt | nem |
+| `embedder/kg_lexicon.py` | Determinisztikus kinyerés, tő-alapú fogalom-felismerés | nem |
+| `embedder/kg_patterns.py` | Mintaalapú típusos fogalom–fogalom élek | nem |
+| `embedder/kg_cooccur.py` | Együttes előfordulási `RELATED` élek | nem |
+| `embedder/kg_out/patterns_verified.tsv` | A vak mintákon ellenőrzött típusos élek, a build bemenete | nem |
 | `embedder/kg_build.py` | KG-építés, fogalom-embedding | igen, kivéve `--dry-run` |
 | `embedder/kg_analysis.py` | Hálózati metrikák, összevetés a hivatkozási gráffal | igen, kivéve `--dry-run` |
-| `embedder/kg_relations.py` | LLM-es kapcsolattipizálás, kimenet: `embedder/kg_out/relations_*` | csak `--load` |
 | `embedder/kg_rag.py` | A `kg` keresési mód | nem |
 
 ```bash
@@ -239,20 +241,12 @@ docker cp database/kg_schema.sql szakdoga_db:/tmp/kg_schema.sql
 docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -f /tmp/kg_schema.sql
 
 # próba írás nélkül
-docker compose run --rm embedder python /app/kg_lexicon.py
 docker compose run --rm embedder python /app/kg_build.py --dry-run
 
 # építés (minden futás új kg_runs sor)
 docker compose run --rm embedder python /app/kg_build.py
 docker compose run --rm embedder python /app/kg_analysis.py
-
-# LLM-réteg: előbb mintapróba, közben más ne fusson az Ollamán
-docker compose run --rm embedder python /app/kg_relations.py --gold --limit 20
-docker compose run --rm embedder python /app/kg_relations.py
-docker compose run --rm embedder python /app/kg_relations.py --load
 ```
-
-A `--gold` csak mintapróbára való: a végleges méréshez a teljes korpuszon futott LLM-réteg kell, különben a gold szakaszok előnyt kapnak. A teljes futás 553 ablak, és megszakítás után folytatható.
 
 ---
 
