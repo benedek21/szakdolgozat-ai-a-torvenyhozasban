@@ -1,12 +1,43 @@
 import os
-import time  
-import psycopg2
+import time
+from contextlib import contextmanager
 from datetime import datetime
+
+import psycopg2
 from dotenv import load_dotenv
 
 # környezeti változók betöltése
 load_dotenv()
 DB_URL = os.getenv("DATABASE_URL")
+
+# verziónkénti hatályosság: a valid_to a következő verzió valid_from-ja előtti nap
+VERSION_DATES = """version_dates AS (
+    SELECT id AS version_id, law_id, valid_from,
+        (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
+    FROM law_versions
+)"""
+
+# a ma hatályos, feldolgozott verziók szűrője (ls, lv, vd aliasokkal)
+CURRENT_FILTER = """lv.processing_status IN ('extracted', 'processed')
+  AND lv.valid_from <= CURRENT_DATE
+  AND (vd.valid_to IS NULL OR vd.valid_to >= CURRENT_DATE)"""
+
+@contextmanager
+def session():
+    # a többi scraper-lépés kapcsolata: (conn, cursor); hibánál kiírja és visszagörget, a végén lezár
+    conn = None
+    try:
+        conn = psycopg2.connect(DB_URL)
+        cursor = conn.cursor()
+        yield conn, cursor
+    except Exception as e:
+        print(f"Hiba történt: {e}")
+        if conn:
+            conn.rollback()
+    finally:
+        if conn:
+            cursor.close()
+            conn.close()
 
 LAW_TYPES = {
     "afa": {"id": "2007_CXXVII_tv", "name": "ÁFA törvény", "topic": "AFA"},

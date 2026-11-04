@@ -349,13 +349,14 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-def _resolve_law_filter(option: str):
-    return {
-        "Automatikus": None,
-        "Csak ÁFA": "AFA",
-        "Csak SZJA": "SZJA",
-        "Mindkettő": "",  # empty string = no filter
-    }.get(option)
+# None: a kérdésből ismeri fel; "": nincs szűrő (mindkét törvény)
+LAW_FILTERS = {"Automatikus": None, "Csak ÁFA": "AFA", "Csak SZJA": "SZJA", "Mindkettő": ""}
+
+TRIAD_METRICS = [
+    ("context_relevance", "Context Relevance", "Mennyire releváns a visszakeresett jogszabályszöveg a kérdéshez (0–1)."),
+    ("groundedness", "Groundedness", "Mennyire következik a válasz a forrásszövegekből — a hallucináció ellentéte (0–1)."),
+    ("answer_relevance", "Answer Relevance", "Mennyire válaszolja meg a generált szöveg a feltett kérdést (0–1)."),
+]
 
 
 def render_source_card(src: dict, show_text: bool = False):
@@ -383,22 +384,8 @@ def render_source_card(src: dict, show_text: bool = False):
 
 
 def render_triad(triad: dict):
-    def fmt(v):
-        return "n.a." if v is None else f"{v:.2f}"
-
-    cols = st.columns(3)
-    cols[0].metric(
-        "Context Relevance", fmt(triad['context_relevance']),
-        help="Mennyire releváns a visszakeresett jogszabályszöveg a kérdéshez (0–1).",
-    )
-    cols[1].metric(
-        "Groundedness", fmt(triad['groundedness']),
-        help="Mennyire következik a válasz a forrásszövegekből — a hallucináció ellentéte (0–1).",
-    )
-    cols[2].metric(
-        "Answer Relevance", fmt(triad['answer_relevance']),
-        help="Mennyire válaszolja meg a generált szöveg a feltett kérdést (0–1).",
-    )
+    for col, (key, title, help_text) in zip(st.columns(3), TRIAD_METRICS):
+        col.metric(title, "n.a." if triad[key] is None else f"{triad[key]:.2f}", help=help_text)
 
 
 def render_stats(stats: dict):
@@ -434,6 +421,18 @@ def render_stats(stats: dict):
             )
 
 
+def render_extras(msg: dict):
+    # a válasz alatti blokkok: források, triád, statisztika (élő válasznál és az előzményeknél ugyanaz)
+    if msg.get("sources"):
+        with st.expander("Hivatkozott jogszabályok", expanded=False):
+            for src in msg["sources"]:
+                render_source_card(src, show_text=show_sources_text)
+    if show_triad and msg.get("triad"):
+        render_triad(msg["triad"])
+    if show_stats and msg.get("stats"):
+        render_stats(msg["stats"])
+
+
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
@@ -466,35 +465,24 @@ if not st.session_state.messages:
 
 
 def generate_response(prompt: str) -> dict:
-    law_filter_val = _resolve_law_filter(law_filter_option)
     stream = ask_structured_stream(
         query=prompt,
         target_date=search_date if historical_search else None,
         run_validation=show_triad,
         search_mode=selected_search_mode,
         limit=retrieval_limit,
-        law_filter_override=law_filter_val if law_filter_val != "" else None,
+        law_filter_override=LAW_FILTERS[law_filter_option],
     )
-
-    first = None
     with st.spinner(""):
-        for item in stream:
-            if item["type"] in ("sources", "done"):
-                first = item
-                break
+        first = next((item for item in stream if item["type"] in ("sources", "done")), None) or {"type": "done"}
 
-    if first is None or first["type"] == "done":
-        answer = first["answer"] if first else ""
+    if first["type"] == "done":
+        # gárda vagy üres találat: nincs generálás, nincsenek források
+        answer = first.get("answer", "")
         st.markdown(answer)
-        return {
-            "role": "assistant",
-            "content": answer,
-            "sources": first.get("sources") if first else [],
-            "triad": first.get("triad") if first else None,
-            "stats": first.get("stats") if first else None,
-        }
+        return {"role": "assistant", "content": answer, "sources": first.get("sources") or [],
+                "triad": first.get("triad"), "stats": first.get("stats")}
 
-    sources = first["sources"]
     captured = {}
 
     def token_stream():
@@ -502,62 +490,24 @@ def generate_response(prompt: str) -> dict:
             if item["type"] == "token":
                 yield item["text"]
             elif item["type"] == "done":
-                captured["done"] = item
+                captured.update(item)
 
     answer = st.write_stream(token_stream())
-
-    done = captured.get("done", {})
-    triad = done.get("triad")
-    stats = done.get("stats")
-
-    if sources:
-        with st.expander("Hivatkozott jogszabályok", expanded=False):
-            for src in sources:
-                render_source_card(src, show_text=show_sources_text)
-
-    if show_triad and triad:
-        render_triad(triad)
-
-    if show_stats and stats:
-        render_stats(stats)
-
-    return {
-        "role": "assistant",
-        "content": answer,
-        "sources": sources,
-        "triad": triad,
-        "stats": stats,
-    }
+    msg = {"role": "assistant", "content": answer, "sources": first["sources"],
+           "triad": captured.get("triad"), "stats": captured.get("stats")}
+    render_extras(msg)
+    return msg
 
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
-
         if msg["role"] == "assistant":
-            # Sources
-            if msg.get("sources"):
-                with st.expander("Hivatkozott jogszabályok", expanded=False):
-                    for src in msg["sources"]:
-                        render_source_card(src, show_text=show_sources_text)
+            render_extras(msg)
 
-            # RAG Triad
-            if show_triad and msg.get("triad"):
-                render_triad(msg["triad"])
-
-            # Stats
-            if show_stats and msg.get("stats"):
-                render_stats(msg["stats"])
-
-if (
-    st.session_state.messages
-    and st.session_state.messages[-1]["role"] == "user"
-):
-    last_prompt = st.session_state.messages[-1]["content"]
+if st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
     with st.chat_message("assistant"):
-        assistant_msg = generate_response(last_prompt)
-    st.session_state.messages.append(assistant_msg)
-
+        st.session_state.messages.append(generate_response(st.session_state.messages[-1]["content"]))
 
 if prompt := st.chat_input("Kérdezzen a jogszabályokról..."):
     st.session_state.messages.append({"role": "user", "content": prompt})

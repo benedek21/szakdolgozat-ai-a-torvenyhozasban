@@ -1,13 +1,11 @@
-import fitz # PyMuPDF a PDF olvasáshoz
-import re # Regex a daraboláshoz
-import os # Fájlkezelés
+import os
+import re
 import sys
-import psycopg2 # Postgres kapcsolat
-import hashlib # hash generálás a fájlokhoz
-from dotenv import load_dotenv
+import hashlib
 
-load_dotenv()
-DB_URL = os.getenv("DATABASE_URL")
+import fitz  # PyMuPDF
+
+from main import session
 
 BODY_MIN_SIZE = 10.0 # szövegtörzs
 FLAG_SUPERSCRIPT = 1 # span 
@@ -228,26 +226,12 @@ def generate_hash(law_id, section_num, text):
     return hashlib.md5(clean_text.encode('utf-8')).hexdigest()
 
 def process_pdfs(only_pending=True):
-    # feldolgozza a law_versions PDF-jeit.
-    # only_pending=True  -> csak a 'pending' státuszúakat
-    # only_pending=False -> mindet újra 
-    conn = None
-    try:
-        conn = psycopg2.connect(DB_URL)
-        cursor = conn.cursor()
-
-        if only_pending:
-            cursor.execute("""
-                SELECT id, source_pdf_path, law_id FROM law_versions
-                WHERE processing_status = 'pending' ORDER BY id;
-            """)
-        else:
-            cursor.execute("""
-                SELECT id, source_pdf_path, law_id FROM law_versions ORDER BY id;
-            """)
+    # feldolgozza a law_versions PDF-jeit; only_pending=False -> mindet újra
+    with session() as (conn, cursor):
+        where = "WHERE processing_status = 'pending'" if only_pending else ""
+        cursor.execute(f"SELECT id, source_pdf_path, law_id FROM law_versions {where} ORDER BY id;")
         versions = cursor.fetchall()
         total = len(versions)
-
         if total == 0:
             print("Nincs feldolgozandó fájl "
                   "(az összes verzió feldolgozásához: python parser.py --all)")
@@ -255,45 +239,31 @@ def process_pdfs(only_pending=True):
 
         ok_files = 0
         failed = []
-
         for index, (v_id, rel_path, law_id) in enumerate(versions, 1):
-            full_path = os.path.join("/app/data", rel_path)
             print(f"[{index}/{total}] Feldolgozás: {rel_path}")
-
             try:
-                sections = extract_sections(full_path)
-
-                for s in sections:
-                    sec_hash = generate_hash(law_id, s["section_number"], s["content"])
-                    cursor.execute("""
-                        INSERT INTO law_sections
-                            (version_id, section_number, content, content_hash,
-                             page_number, part, chapter, chapter_title, section_title)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (version_id, section_number) DO UPDATE
-                            SET content       = EXCLUDED.content,
-                                content_hash  = EXCLUDED.content_hash,
-                                page_number   = EXCLUDED.page_number,
-                                part          = EXCLUDED.part,
-                                chapter       = EXCLUDED.chapter,
-                                chapter_title = EXCLUDED.chapter_title,
-                                section_title = EXCLUDED.section_title;
-                    """, (
-                        v_id, s["section_number"], s["content"], sec_hash,
-                        s["page_number"], s["part"], s["chapter"],
-                        s["chapter_title"], s["section_title"],
-                    ))
-
-                cursor.execute(
-                    "UPDATE law_versions SET processing_status = 'extracted' WHERE id = %s;",
-                    (v_id,)
-                )
-                conn.commit()          
+                sections = extract_sections(os.path.join("/app/data", rel_path))
+                cursor.executemany("""
+                    INSERT INTO law_sections
+                        (version_id, section_number, content, content_hash,
+                         page_number, part, chapter, chapter_title, section_title)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (version_id, section_number) DO UPDATE
+                        SET content       = EXCLUDED.content,
+                            content_hash  = EXCLUDED.content_hash,
+                            page_number   = EXCLUDED.page_number,
+                            part          = EXCLUDED.part,
+                            chapter       = EXCLUDED.chapter,
+                            chapter_title = EXCLUDED.chapter_title,
+                            section_title = EXCLUDED.section_title;
+                """, [(v_id, s["section_number"], s["content"], generate_hash(law_id, s["section_number"], s["content"]),
+                       s["page_number"], s["part"], s["chapter"], s["chapter_title"], s["section_title"])
+                      for s in sections])
+                cursor.execute("UPDATE law_versions SET processing_status = 'extracted' WHERE id = %s;", (v_id,))
+                conn.commit()
                 ok_files += 1
-
                 last = sections[-1]["section_number"] if sections else "-"
                 print(f"    {len(sections)} szakasz (utolsó: {last})")
-
             except Exception as e:
                 print(f"    Hiba ({rel_path}): {e}")
                 failed.append((rel_path, str(e)))
@@ -306,18 +276,5 @@ def process_pdfs(only_pending=True):
             for path, err in failed:
                 print(f"  - {path}: {err}")
 
-    except Exception as e:
-        print(f"Adatbázis hiba történt: {e}")
-    finally:
-        if conn:
-            cursor.close()
-            conn.close()
-            print("Adatbázis kapcsolat biztonságosan lezárva")
-
 if __name__ == "__main__":
     process_pdfs(only_pending="--all" not in sys.argv)
-
-
-
-
-

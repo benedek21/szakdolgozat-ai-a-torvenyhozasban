@@ -1,13 +1,7 @@
-import os
-import re
-import psycopg2
-from dotenv import load_dotenv
-
-load_dotenv()
-DB_URL = os.getenv("DATABASE_URL")
-
-## 
 # A law_sections szövegéből kinyeri a jogszabályi hivatkozásokat a section_references (gráf élek) táblába
+import re
+
+from main import session, VERSION_DATES, CURRENT_FILTER
 
 RANGE_PATTERN = re.compile(r'(\d+)\s*[-–]\s*(\d+)\.\s*§')
 
@@ -38,13 +32,6 @@ FOOTNOTE_BLOCK_START = re.compile(
 )
 
 
-def strip_footnote_apparatus(text: str) -> str:
-    """Levágja a szakasz végére ragadt szerkesztői lábjegyzet-blokkot, ha van."""
-    m = FOOTNOTE_BLOCK_START.search(text)
-    if m:
-        return text[:m.start()]
-    return text
-
 def normalize_section_number(num: str) -> str:
     m = re.match(r'\s*(\d+)(?:\s*/\s*([A-Za-z]))?', num)
     if not m:
@@ -53,21 +40,14 @@ def normalize_section_number(num: str) -> str:
     suffix = f"/{m.group(2).upper()}" if m.group(2) else ""
     return f"{number}{suffix}. §"
 
-def is_self_reference(src_section_number: str, dst_num: str) -> bool:
-    return normalize_section_number(dst_num) == src_section_number
-
-def detect_cross_law(window: str):
-    for pat, topic in CROSS_LAW_PATTERNS:
-        if pat.search(window):
-            return topic
-    return None
-
 def extract_references_from_text(text: str, src_section_number: str, src_topic: str):
     refs = []
     seen = set()
 
-    # A szakasz végére ragadt szerkesztői lábjegyzet-apparátus levágása (lásd fent).
-    text = strip_footnote_apparatus(text)
+    # a szakasz végére ragadt szerkesztői lábjegyzet-blokk levágása
+    m = FOOTNOTE_BLOCK_START.search(text)
+    if m:
+        text = text[:m.start()]
 
     # Lábjegyzet-szám leválasztása a bekezdésjel mögül: "(1)551" -> "(1)".
     text = FOOTNOTE_AFTER_PAREN.sub(r'\1', text)
@@ -79,7 +59,7 @@ def extract_references_from_text(text: str, src_section_number: str, src_topic: 
             continue
         for n in range(start, end +1):
             dst = normalize_section_number(str(n))
-            if is_self_reference(src_section_number, str(n)):
+            if dst == src_section_number:
                 continue
             key = ("range", dst)
             if key in seen:
@@ -101,11 +81,11 @@ def extract_references_from_text(text: str, src_section_number: str, src_topic: 
                 refs.append((dst, None, "external", raw))
             continue
 
-        if is_self_reference(src_section_number, num):
+        dst = normalize_section_number(num)
+        if dst == src_section_number:
             continue
 
-        dst = normalize_section_number(num)
-        cross_topic = detect_cross_law(window)
+        cross_topic = next((topic for pat, topic in CROSS_LAW_PATTERNS if pat.search(window)), None)
         if cross_topic and cross_topic != src_topic:
             ref_type = "cross_law"
             dst_topic = cross_topic
@@ -122,26 +102,16 @@ def extract_references_from_text(text: str, src_section_number: str, src_topic: 
     return refs
 
 def extract_all_references():
-    conn = None
-    try:
-        conn = psycopg2.connect(DB_URL)
-        cursor = conn.cursor()
-
-        cursor.execute("""
-            WITH version_dates AS (
-                SELECT id AS version_id, law_id, valid_from,
-                    (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
-                FROM law_versions
-            )
+    with session() as (conn, cursor):
+        cursor.execute(f"""
+            WITH {VERSION_DATES}
             SELECT ls.id, lv.law_id, l.topic, ls.section_number, ls.content,
                    vd.valid_from, vd.valid_to, ls.version_id
             FROM law_sections ls
             JOIN version_dates vd ON ls.version_id = vd.version_id
             JOIN law_versions lv ON ls.version_id = lv.id
             JOIN laws l ON lv.law_id = l.id
-            WHERE lv.processing_status IN ('extracted', 'processed')
-              AND lv.valid_from <= CURRENT_DATE
-              AND (vd.valid_to IS NULL OR vd.valid_to >= CURRENT_DATE)
+            WHERE {CURRENT_FILTER}
             ORDER BY l.topic, ls.section_number;
         """)
         sections = cursor.fetchall()
@@ -199,15 +169,6 @@ def extract_all_references():
             print(f"\nMinta élek (első {len(sample)}):")
             for s in sample:
                 print(f"  [{s['type']:9}] {s['src']:14} -> {s['dst']:16} | \"{s['raw']}\"")
-
-    except Exception as e:
-        print(f"Hiba történt: {e}")
-        if conn:
-            conn.rollback()
-    finally:
-        if conn:
-            cursor.close()
-            conn.close()
 
 if __name__ == "__main__":
     extract_all_references()

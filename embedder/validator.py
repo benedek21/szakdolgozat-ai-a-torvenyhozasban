@@ -148,22 +148,22 @@ def ask_llm_json(prompt: str):
         print(f"Hiba: {e}")
         return None
 
-def score_context_relevance(query: str, context: str):
-    # context relevance mérése chain-of-thought segítségével
-    # az llm először végiggondolja a relevanciát, majd pontszámot ad
-    # visszatérés: float [0,1], vagy None, ha a bíró modell hibázott
-    prompt = f"""Értékeld, hogy a megadott forrásszöveg mennyire releváns a kérdés megválaszolásához.
+# a két bírós pont közös promptja; a feladat, a skála és a pontozott szöveg tér el
+_JUDGE_PROMPT = """Értékeld, hogy {task}
 Gondold végig lépésről lépésre (Chain-of-Thought), majd adj egy pontszámot 0.0 és 1.0 között.
-0.0 = teljesen irreleváns, 1.0 = teljesen releváns.
+{scale}
 A válaszod SZIGORÚAN egy JSON objektum legyen, a következő kulcsokkal:
 - "reasoning": string, a lépésről lépésre való indoklásod
 - "score": float, a végső pontszám 0.0 és 1.0 között
  
 Kérdés: {query}
  
-Szöveg: {context}
+{label}: {text}
 """
-    result = ask_llm_json(prompt)
+
+def _judge_score(**fields):
+    # chain-of-thought után pontszám; visszatérés: float [0,1], vagy None, ha a bíró modell hibázott
+    result = ask_llm_json(_JUDGE_PROMPT.format(**fields))
     if result is None or "score" not in result:
         return None
     try:
@@ -172,29 +172,15 @@ Szöveg: {context}
         return None
     return round(max(0.0, min(1.0, score)), 2)
 
+def score_context_relevance(query: str, context: str):
+    return _judge_score(task="a megadott forrásszöveg mennyire releváns a kérdés megválaszolásához.",
+                        scale="0.0 = teljesen irreleváns, 1.0 = teljesen releváns.",
+                        query=query, label="Szöveg", text=context)
+
 def score_answer_relevance(query: str, answer: str):
-    # answer relevance mérése chain-of-thought segítségével
-    # az llm először végiggondolja hogy a válasz megválaszolja-e a kérdést, majd pontszámot ad
-    # visszatérés: float [0,1], vagy None, ha a bíró modell hibázott
-    prompt = f"""Értékeld, hogy a megadott válasz mennyire pontosan és relevánsan válaszolja meg a feltett kérdést.
-Gondold végig lépésről lépésre (Chain-of-Thought), majd adj egy pontszámot 0.0 és 1.0 között.
-0.0 = egyáltalán nem válaszolja meg, 1.0 = tökéletesen megválaszolja.
-A válaszod SZIGORÚAN egy JSON objektum legyen, a következő kulcsokkal:
-- "reasoning": string, a lépésről lépésre való indoklásod
-- "score": float, a végső pontszám 0.0 és 1.0 között
- 
-Kérdés: {query}
- 
-Válasz: {answer[:4000]}
-"""
-    result = ask_llm_json(prompt)
-    if result is None or "score" not in result:
-        return None
-    try:
-        score = float(result["score"])
-    except (TypeError, ValueError):
-        return None
-    return round(max(0.0, min(1.0, score)), 2)
+    return _judge_score(task="a megadott válasz mennyire pontosan és relevánsan válaszolja meg a feltett kérdést.",
+                        scale="0.0 = egyáltalán nem válaszolja meg, 1.0 = tökéletesen megválaszolja.",
+                        query=query, label="Válasz", text=answer[:4000])
 
 def answer_sentences(answer: str) -> list:
     # a túl rövid darab (felsorolásjel, „Igen.”) nem állítás; ha semmi nem marad, a teljes válasz egy hipotézis

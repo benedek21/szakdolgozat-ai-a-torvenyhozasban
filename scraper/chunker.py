@@ -1,11 +1,6 @@
-import os
-import psycopg2
 import re
-from dotenv import load_dotenv
 
-# környezeti változók betöltése
-load_dotenv()
-DB_URL = os.getenv("DATABASE_URL")
+from main import session, VERSION_DATES, CURRENT_FILTER
 
 # az EDA notebook alapján meghatározott chunk méret
 CHUNK_SIZE_LIMIT = 1600
@@ -66,40 +61,18 @@ def process_chunks(dry_run: bool = True):
     # args:
     # dry_run: ha True, csak megmutatja az eredményeket, de nem menti el
 
-    conn = None
-    try:
-        conn = psycopg2.connect(DB_URL)
-        cursor = conn.cursor()
-
+    with session() as (conn, cursor):
         print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter)")
 
-        cursor.execute("""
-            WITH version_dates AS (
-                SELECT
-                    id AS version_id,
-                    law_id,
-                    valid_from,
-                    (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
-                FROM law_versions
-            )
-            SELECT 
-                ls.id AS section_id, 
-                l.short_name, 
-                vd.valid_from, 
-                vd.valid_to, 
-                ls.section_number, 
-                ls.content,
-                ls.part,
-                ls.chapter,
-                ls.chapter_title,
-                ls.section_title
+        cursor.execute(f"""
+            WITH {VERSION_DATES}
+            SELECT ls.id, l.short_name, vd.valid_from, vd.valid_to, ls.section_number, ls.content,
+                   ls.part, ls.chapter, ls.chapter_title, ls.section_title
             FROM law_sections ls
             JOIN version_dates vd ON ls.version_id = vd.version_id
             JOIN law_versions lv ON ls.version_id = lv.id
             JOIN laws l ON lv.law_id = l.id
-            WHERE lv.processing_status IN ('extracted', 'processed')
-              AND lv.valid_from <= CURRENT_DATE
-              AND (vd.valid_to IS NULL OR vd.valid_to >= CURRENT_DATE)
+            WHERE {CURRENT_FILTER}
             ORDER BY l.short_name, ls.section_number;
         """)
 
@@ -127,16 +100,8 @@ def process_chunks(dry_run: bool = True):
                 f"Hatályos: {start_date} - {end_date}"
             )
 
-            # az embedder a chunk_text-et vektorizálja
-            context_bits = [short_name]
-            if chapter_title:
-                context_bits.append(chapter_title)
-            elif part:
-                context_bits.append(part)
-            context_bits.append(sec_num)
-            if section_title:
-                context_bits.append(section_title)
-            context_prefix = " | ".join(context_bits)
+            # az embedder a chunk_text-et vektorizálja, ezért a hierarchia a chunk elejére kerül
+            context_prefix = " | ".join(b for b in (short_name, chapter_title or part, sec_num, section_title) if b)
 
             chunks = split_into_chunks(content)
 
@@ -192,15 +157,6 @@ def process_chunks(dry_run: bool = True):
         else:
             print(f"\nDRY RUN módban futott. A változások nem lettek mentve.")
             print(f"Az éles futtatáshoz: process_chunks(dry_run=False)")
-
-    except Exception as e:
-        print(f"Hiba történt: {e}")
-        if conn:
-            conn.rollback()
-    finally:
-        if conn:
-            cursor.close()
-            conn.close()
 
 if __name__ == "__main__":
     print("Chunker futtatás - változások mentése:")
