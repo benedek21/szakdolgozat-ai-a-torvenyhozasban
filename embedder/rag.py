@@ -27,6 +27,9 @@ GRAPH_HOPS = 1
 GRAPH_MAX_NEIGHBOURS = 8
 CONTEXT_CHAR_BUDGET = 16800
 
+# rerank_budget (P0 méretkontroll): a dense jelöltkészlet mérete, a mérés előtt rögzítve
+RERANK_BUDGET_CANDIDATES = 100
+
 # lazy loading: a modellek csak az első híváskor töltődnek be
 _embedding_model = None
 _reranker_model = None
@@ -179,6 +182,47 @@ def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     ranked = sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)
     return [(*row, score) for score, row in ranked[:limit]]
 
+def _fill_budget(seeds, ranked, char_budget):
+    # a seedek változatlanul elöl, utána a rangsor szakaszonként 1 chunkkal (az első előfordulás a legjobb pontú).
+    # Egész chunk vagy semmi: ami nem fér a build_context-hosszba, kimarad, és a következő jelölt jön (kg_rag emit).
+    rows = list(seeds)
+    seen = {(r[0], r[3]) for r in seeds}
+    used = seed_chars = len(build_context(rows))
+    added = dropped = 0
+    for row in ranked:
+        key = (row[0], row[3])
+        if key in seen:
+            continue
+        extra = len(_context_part(row)) + (2 if rows else 0)
+        if used + extra > char_budget:
+            dropped += 1
+            continue
+        rows.append(row)
+        seen.add(key)
+        used += extra
+        added += 1
+    stats = {"char_budget": char_budget, "chars_used": used, "seed_count": len(seeds),
+             "seed_chars": seed_chars, "added": added, "dropped_budget": dropped,
+             "sections": len(seen), "seed_over_budget": seed_chars > char_budget,
+             # ha egy jelölt sem esett ki a keret miatt, a jelöltek fogytak el előbb: a keret nem telt meg
+             "exhausted": dropped == 0}
+    return rows, stats
+
+def search_rerank_budget(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None,
+                         char_budget=CONTEXT_CHAR_BUDGET):
+    # P0 méretkontroll: a sima rerank top-limit sora + több rerank, a gráfos módokkal egyező karaktermennyiségig.
+    # A sor 6. eleme a dense similarity marad (MIN_SIMILARITY-gárda), a 7. a cross-encoder pont.
+    seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
+    if not seeds:
+        return [], {"char_budget": char_budget, "chars_used": 0, "candidates": 0, "sections": 0, "reason": "nincs seed"}
+    candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=RERANK_BUDGET_CANDIDATES,
+                              target_date=target_date)
+    scores = get_reranker().predict([(query, row[4]) for row in candidates])
+    ranked = [(*row, score) for score, row in sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)]
+    rows, stats = _fill_budget(seeds, ranked, char_budget)
+    stats["candidates"] = len(candidates)
+    return rows, stats
+
 def search_mmr(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, lambda_param=0.7, target_date=None):
     candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 4, target_date=target_date)
     if not candidates:
@@ -247,8 +291,10 @@ def search_kg(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, 
     kstats["seed_chars"] = seed_chars
     return seeds + rows, kstats
 
-def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode=SEARCH_MODE, kg_variant=None):
+def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode=SEARCH_MODE, kg_variant=None,
+             char_budget=None):
     # kg_variant: a kg mód ablációs változata (kg_rag.KG_VARIANT_TYPES), a többi módra nem hat
+    # char_budget: csak a rerank_budget módra hat, None esetén CONTEXT_CHAR_BUDGET
     if search_mode == "dense":
         return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date), None
     elif search_mode == "hybrid":
@@ -261,10 +307,17 @@ def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LI
         return search_graphrag(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
     elif search_mode == "kg":
         return search_kg(cursor, query_embedding, query, law_filter=law_filter, limit=limit, target_date=target_date, kg_variant=kg_variant)
+    elif search_mode == "rerank_budget":
+        budget = CONTEXT_CHAR_BUDGET if char_budget is None else char_budget
+        return search_rerank_budget(cursor, query_embedding, query, law_filter=law_filter, limit=limit,
+                                    target_date=target_date, char_budget=budget)
     else:
+        if search_mode not in ("dense", None):
+            raise ValueError(f"ismeretlen keresési mód: {search_mode}")
         return search_dense(cursor, query_embedding, law_filter=law_filter, limit=limit, target_date=target_date), None
 
-def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None, kg_variant=None):
+def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None, kg_variant=None,
+                     char_budget=None):
     # a generálás előtti rész (keresés, küszöb-gárda, forráslista); az ask_structured, az
     # ask_structured_stream és az evaluate_batch --phase retrieve ugyanezt használja, így a retrieval-metrika azonos
     import time, datetime
@@ -281,7 +334,7 @@ def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIE
     try:
         search_start = time.time()
         results, graph_stats = retrieve(cursor, query_embedding, query, law_filter, limit=limit, target_date=target_date,
-                                        search_mode=search_mode, kg_variant=kg_variant)
+                                        search_mode=search_mode, kg_variant=kg_variant, char_budget=char_budget)
         search_time = (time.time() - search_start) * 1000
     finally:
         cursor.close()
@@ -317,15 +370,17 @@ def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIE
             })
     return out
 
-def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None, kg_variant=None):
+def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None, kg_variant=None,
+                   char_budget=None):
     import time
 
     r = retrieve_sources(query, target_date=target_date, search_mode=search_mode, limit=limit,
-                         law_filter_override=law_filter_override, kg_variant=kg_variant)
+                         law_filter_override=law_filter_override, kg_variant=kg_variant, char_budget=char_budget)
+    # a "context" a generátornak ténylegesen átadott szöveg; a kiértékelés (bíró, NLI) ezt kapja
     if r["guard"] == "no_results":
-        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.", "sources": [], "stats": None, "triad": None}
+        return {"answer": "Nem találtam releváns szakaszt a megadott időpontban és feltételekkel.", "sources": [], "stats": None, "triad": None, "context": ""}
     if r["guard"] == "min_similarity":
-        return {"answer": "A megadott forrásokban nem találtam választ.", "sources": [], "stats": None, "triad": None}
+        return {"answer": "A megadott forrásokban nem találtam választ.", "sources": [], "stats": None, "triad": None, "context": ""}
 
     results, graph_stats, search_time, sources = r["results"], r["graph_stats"], r["search_time"], r["sources"]
     context = build_context(results)
@@ -351,7 +406,8 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
         "answer": answer,
         "sources": sources,
         "stats": stats,
-        "triad": triad_scores
+        "triad": triad_scores,
+        "context": context
     }
 
 def ask_structured_stream(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
@@ -398,14 +454,13 @@ def ask_structured_stream(query, target_date=None, run_validation=False, search_
     yield {"type": "done", "answer": answer, "sources": sources, "stats": stats,
            "triad": triad_scores, "generation_time": gen_time, "ttft": ttft}
 
+def _context_part(row):
+    short_name, valid_from, valid_to, section_number, chunk_text = row[:5]
+    valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
+    return f"[{short_name} | {section_number} | Hatályos: {valid_from.strftime('%Y.%m.%d')} - {valid_to_str}]\n{chunk_text}"
+
 def build_context(results):
-    context_parts = []
-    for short_name, valid_from, valid_to, section_number, chunk_text, *_ in results:
-        valid_to_str = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
-        context_parts.append(
-            f"[{short_name} | {section_number} | Hatályos: {valid_from.strftime('%Y.%m.%d')} - {valid_to_str}]\n{chunk_text}"
-        )
-    return "\n\n".join(context_parts)
+    return "\n\n".join(_context_part(row) for row in results)
 
 def _build_prompt(query, context):
     return f"""FORRÁSSZÖVEGEK:
@@ -538,7 +593,33 @@ def ask(query):
     cursor.close()
     conn.close()
 
+def _self_test():
+    # a rerank_budget kitöltése DB és modell nélkül: seedek elöl, szakaszonként 1 chunk, egész chunk vagy semmi
+    import datetime
+    d = datetime.date(2026, 1, 1)
+    def row(sec, text, sim, ce):
+        return ("ÁFA törvény", d, None, sec, text, sim, ce)
+    seeds = [row("1. §", "a" * 100, 0.90, 5.0), row("1. §", "b" * 100, 0.89, 4.0), row("2. §", "c" * 100, 0.88, 3.0)]
+    ranked = [row("1. §", "a" * 100, 0.90, 5.0), row("3. §", "d" * 300, 0.85, 2.5), row("3. §", "e" * 50, 0.86, 2.0),
+              row("4. §", "f" * 2000, 0.84, 1.5), row("5. §", "g" * 100, 0.83, 1.0)]
+    budget = len(build_context(seeds + [ranked[1], ranked[4]])) + 10
+    rows, st = _fill_budget(seeds, ranked, budget)
+    assert rows[:3] == seeds, "a seedek változatlanul elöl"
+    assert [r[3] for r in rows[3:]] == ["3. §", "5. §"], [r[3] for r in rows]   # 3. § egyszer, 4. § nem fér be
+    assert rows[3][4] == "d" * 300, "a szakasz legjobb pontú chunkja"
+    assert st["chars_used"] == len(build_context(rows)) <= budget, st
+    assert st["dropped_budget"] == 1 and not st["exhausted"] and st["sections"] == 4, st
+    assert all(r[5] is not None for r in rows), "a gárda a dense similarity-t olvassa"
+    rows, st = _fill_budget(seeds, ranked, 10)
+    assert rows == seeds and st["seed_over_budget"] and st["added"] == 0, st
+    rows, st = _fill_budget(seeds, ranked[:3], 10 ** 6)
+    assert st["exhausted"] and st["added"] == 1, st
+    print("rag önteszt (rerank_budget kitöltés): OK")
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        _self_test()
+        sys.exit(0)
     if len(sys.argv) > 1:
         query = " ".join(sys.argv[1:])
     else:

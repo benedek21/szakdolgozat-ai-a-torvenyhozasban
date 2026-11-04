@@ -85,7 +85,19 @@ def graph_utilization(sources, relevant, graph_stats=None):
         "graph_neighbours_kept": None if graph_stats is None else graph_stats.get("neighbours_kept"),
     }
 
-def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VALUES):
+def context_metrics(ranked, relevant, context_chars):
+    # a kontextusba ténylegesen bekerült összes szakaszon (a generátor ezt látja; a @k a rangsor elejét méri)
+    sections = set(ranked)
+    hits = len(sections & relevant)
+    return {
+        "recall@ctx": hits / len(relevant) if relevant else None,
+        "n_sections": len(sections),
+        "context_chars": context_chars,
+        "relevant_per_1k": hits / (context_chars / 1000) if context_chars else None,
+    }
+
+def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VALUES, context_chars=None):
+    # context_chars: a generátornak átadott kontextus hossza (rag.build_context(results)); None, ha nincs mérve
     relevant = relevant_set(relevant_sections)
     ranked = ranked_keys(sources)
 
@@ -98,6 +110,7 @@ def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VA
         metrics[f"recall@{k}"] = recall_at_k(ranked, relevant, k)
         metrics[f"precision@{k}"] = precision_at_k(ranked, relevant, k)
         metrics[f"ndcg@{k}"] = ndcg_at_k(ranked, relevant, k)
+    metrics.update(context_metrics(ranked, relevant, context_chars))
 
     metrics["graph"] = graph_utilization(sources, relevant, graph_stats)
     return metrics
@@ -116,6 +129,9 @@ def summarize(metrics_list, k_values=K_VALUES):
     for k in k_values:
         for name in (f"recall@{k}", f"precision@{k}", f"ndcg@{k}"):
             out[name] = mean([m[name] for m in metrics_list])
+    # a recall@ctx előtti rekordokban ezek a kulcsok hiányoznak -> None
+    for name in ("recall@ctx", "n_sections", "context_chars", "relevant_per_1k"):
+        out[name] = mean([m.get(name) for m in metrics_list])
     out["graph_helped_count"] = sum(1 for m in metrics_list if m["graph"]["graph_helped"])
     out["graph_helped_ratio"] = out["graph_helped_count"] / len(metrics_list)
     out["graph_pulled_relevant_total"] = sum(
@@ -165,6 +181,18 @@ def _self_test():
 
     empty = question_metrics([], relevant)
     assert empty["recall@5"] == 0.0 and empty["mrr"] == 0.0
+    assert empty["recall@ctx"] == 0.0 and empty["relevant_per_1k"] is None
+
+    # recall@ctx: a teljes kontextus, a rangtól függetlenül; a 12. rangon álló releváns is számít
+    long_sources = [{"law_name": "ÁFA törvény", "paragraph": f"{i}. §", "similarity": 0.8} for i in range(300, 311)]
+    long_sources += [{"law_name": "ÁFA törvény", "paragraph": "193. §", "similarity": None},
+                     {"law_name": "ÁFA törvény", "paragraph": "193. §", "similarity": None}]   # ismétlődő szakasz
+    m = question_metrics(long_sources, relevant, context_chars=4000)
+    assert m["recall@10"] == 0.0 and m["recall@ctx"] == 0.5, (m["recall@10"], m["recall@ctx"])
+    assert m["n_sections"] == 12, m["n_sections"]
+    assert m["relevant_per_1k"] == 0.25, m["relevant_per_1k"]
+    s = summarize([m, question_metrics(sources, relevant, context_chars=2000)])
+    assert s["recall@ctx"] == 0.75 and s["context_chars"] == 3000, s
 
     print("retrieval_metrics önteszt: OK")
 

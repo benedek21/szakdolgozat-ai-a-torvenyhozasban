@@ -11,11 +11,17 @@
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase retrieve --kg-variant full no_related no_typed no_concept_edges
 # a --kg-variant csak a kg módra hat; a rekord "variant" mezője a többi módnál null
 
+# P0 méretkontroll (SEED_P0_MERETKONTROLL.md): a rerank_budget fix kerettel, a rerank_matched kérdésenként a
+# referencia-mód (--match-to: kg = kg/full, graphrag) generátor-oldali kontextushosszára illesztve:
+#  docker compose run --rm embedder python /app/evaluate_batch.py --phase retrieve --modes rerank graphrag kg rerank_budget rerank_matched --repeats 1 --out-dir /app/eval_out_p0_retrieve
+# a referencia ugyanabban a futásban előbb fut; a generate fázisban a --budget-from retrieval.json adja
+
 import os
 import sys
 import json
 import time
 import csv
+import hashlib
 import argparse
 
 sys.path.insert(0, "/app")  # embedder mount /app alatt van a konténerben
@@ -24,15 +30,22 @@ import rag
 import validator
 import retrieval_metrics as rm
 import kg_rag
+import paired_stats as ps
 
 GENERATOR_MODEL = "gemma3:4b"
 JUDGE_MODEL = validator.LLM_MODEL
 SEARCH_MODES = ("rerank", "graphrag", "kg")
+CONTROL_MODES = ("rerank_budget", "rerank_matched")   # P0 méretkontroll, csak --modes-szal kérve fut
 GRAPH_MODES = ("graphrag", "kg")       # ezekben a gráfból jövő sor similarity-je None
 REPEATS = 2
 KG_VARIANTS = tuple(kg_rag.KG_VARIANT_TYPES)
+# a rerank_matched változata a referencia neve; a keret a referencia-rekord context_chars-a
+MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
 
 TRIAD_KEYS = ["context_relevance", "groundedness", "answer_relevance"]
+# a rekord "context" mezője: a generátornak átadott rag.build_context(results), minden sorral. Az ez előtti
+# generations.json-okban (pl. eval_out_t7) a deduplikált forráslistából épült, a triádjuk ezért nem vethető össze.
+CONTEXT_SOURCE = "generator-v1"
 
 def set_out_dir(path):
     global OUT_DIR, GEN_FILE, SCORE_JSON, SCORE_CSV, REPORT_JSON, RETRIEVE_FILE, RETRIEVE_REPORT_JSON
@@ -46,9 +59,42 @@ def set_out_dir(path):
 
 set_out_dir("/app/eval_out")
 
-def runs(modes, variants):
-    # (mód, változat) párok: a kg mód minden változattal, a többi egyszer, változat nélkül
-    return [(m, v) for m in modes for v in (variants if m == "kg" else (None,))]
+def runs(modes, variants, match_to=("kg",)):
+    # (mód, változat) párok: a kg mód minden változattal, a rerank_matched minden referenciával, a többi egyszer,
+    # változat nélkül. A rerank_matched a végére kerül, hogy a referenciája előtte lefusson.
+    def vs(m):
+        return variants if m == "kg" else match_to if m == "rerank_matched" else (None,)
+    order = [m for m in modes if m != "rerank_matched"] + [m for m in modes if m == "rerank_matched"]
+    return [(m, v) for m in order for v in vs(m)]
+
+def search_mode_of(mode):
+    # a rerank_matched ugyanaz a keresés, mint a rerank_budget, csak kérdésenként illesztett kerettel
+    return "rerank_budget" if mode == "rerank_matched" else mode
+
+def context_digest(ctx):
+    return len(ctx), hashlib.sha1(ctx.encode("utf-8")).hexdigest()
+
+def context_fields(results, guard):
+    # a generátornak átadott kontextus (rag.build_context, minden sorral); gárda esetén nem generálunk -> üres
+    return context_digest("" if guard else rag.build_context(results))
+
+def budget_lookup(records):
+    # (referencia-címke, ismétlés, kérdés) -> context_chars
+    return {(record_label(r), r["repeat"], r["question_id"]): r["context_chars"]
+            for r in records if r.get("context_chars") is not None}
+
+def char_budget(mode, variant, repeat, qid, lookup):
+    if mode == "rerank_budget":
+        return rag.CONTEXT_CHAR_BUDGET
+    if mode != "rerank_matched":
+        return None
+    ref = label(*MATCH_REFS[variant])
+    budget = lookup.get((ref, repeat, qid), lookup.get((ref, 1, qid)))
+    if budget is None:
+        print(f"Hiba: a {label(mode, variant)} kerete hiányzik ({ref}, {qid}); a referencia-mód fusson előbb, "
+              f"vagy add meg a --budget-from fájlt.")
+        sys.exit(1)
+    return budget
 
 def marker(r):
     # a változat bevezetése előtti rekordokban nincs variant -> None
@@ -66,6 +112,10 @@ def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)
         "questions_corpus": questions_meta.get("corpus"),
         "modes": sorted(set(modes) | {r["mode"] for r in records}),
         "kg_variants": variant_list(pairs, records),
+        "match_to": sorted({v for m, v in pairs if m == "rerank_matched"}
+                           | {r.get("variant") for r in records if r["mode"] == "rerank_matched"}),
+        "rerank_budget_candidates": rag.RERANK_BUDGET_CANDIDATES,
+        "context_char_budget": rag.CONTEXT_CHAR_BUDGET,
         "repeats": repeats,
         "question_count": len(questions),
     }
@@ -101,15 +151,6 @@ def sanity_check():
         sys.exit(1)
     return {"sections": sections, "chunks_embedded": chunks}
 
-def build_context(sources):
-    parts = []
-    for s in sources:
-        parts.append(
-            f"[{s['law_name']} | {s['paragraph']} | "
-            f"Hatályos: {s['valid_from']} - {s['valid_to']}]\n{s['chunk_text']}"
-        )
-    return "\n\n".join(parts)
-
 def load_records(path, phase):
     # alapja: ami megvan, nem kell újra futtatni
     if not os.path.exists(path):
@@ -126,7 +167,7 @@ def save_records(path, meta, records):
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"meta": meta, "records": records}, fh, ensure_ascii=False, indent=2)
 
-def run_generation(modes, repeats, variants=("full",)):
+def run_generation(modes, repeats, variants=("full",), match_to=("kg",), budget_from=None):
     print("=" * 72)
     print("1. kör — Generálás és retrieval-metrikák")
     print("=" * 72)
@@ -135,10 +176,17 @@ def run_generation(modes, repeats, variants=("full",)):
     print(f"Kérdéssor: {len(questions)} kérdés, módok: {', '.join(modes)}, ismétlés: {repeats}")
 
     done, records = load_records(GEN_FILE, "generate")
+    if any("context_sha1" not in r for r in records):
+        # a régi rekordok context-je a deduplikált forráslista, nem a generátor kontextusa: nem keverhető
+        print(f"Hiba: a {GEN_FILE} {CONTEXT_SOURCE} előtti rekordokat tartalmaz; új --out-dir kell.")
+        sys.exit(1)
     rag.LLM_MODEL = GENERATOR_MODEL
+    # a rerank_matched kerete a retrieve fázis referencia-rekordjaiból (generátor-oldali hossz)
+    budgets = budget_lookup(load_records(budget_from or RETRIEVE_FILE, "budget-from")[1]) \
+        if "rerank_matched" in modes else {}
 
-    pairs = runs(modes, variants)
-    meta = {"generator_model": GENERATOR_MODEL,
+    pairs = runs(modes, variants, match_to)
+    meta = {"generator_model": GENERATOR_MODEL, "context_source": CONTEXT_SOURCE,
             **base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)}
     total = len(pairs) * repeats * len(questions)
     step = 0
@@ -153,20 +201,28 @@ def run_generation(modes, repeats, variants=("full",)):
                     continue
 
                 print(f"  [{step}/{total}] {q['id']} ({q['type']}) {q['question'][:50]}...")
+                budget = char_budget(mode, variant, repeat, q["id"], budgets)
                 t0 = time.time()
-                result = rag.ask_structured(q["question"], run_validation=False, search_mode=mode, kg_variant=variant)
+                result = rag.ask_structured(q["question"], run_validation=False, search_mode=search_mode_of(mode),
+                                            kg_variant=variant if mode == "kg" else None, char_budget=budget)
                 elapsed = time.time() - t0
 
                 sources = result.get("sources", [])
                 stats = result.get("stats") or {}
-                retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=stats.get("graph"))
+                context = result["context"]
+                ctx_chars, ctx_sha1 = context_digest(context)
+                retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=stats.get("graph"),
+                                                context_chars=ctx_chars)
 
                 records.append({
                     **base_record(mode, variant, repeat, q),
                     "answer": result.get("answer", ""),
-                    "context": build_context(sources),
+                    "context": context,
                     "sources": source_list(sources),
                     "stats": stats,
+                    "char_budget": budget,
+                    "context_chars": ctx_chars,
+                    "context_sha1": ctx_sha1,
                     "retrieval": retrieval,
                     "generation_time_s": round(elapsed, 2),
                 })
@@ -177,19 +233,23 @@ def run_generation(modes, repeats, variants=("full",)):
     print(f"\nMentve: {GEN_FILE} ({len(records)} rekord)")
 
 def variant_list(pairs, records):
-    return sorted({v for _m, v in pairs if v} | {r.get("variant") for r in records if r.get("variant")})
+    return sorted({v for m, v in pairs if m == "kg" and v}
+                  | {r.get("variant") for r in records if r["mode"] == "kg" and r.get("variant")})
 
-def run_retrieval(modes, repeats, variants=("full",)):
+def run_retrieval(modes, repeats, variants=("full",), match_to=("kg",), budget_from=None):
     print("=" * 72)
     print("Csak retrieval (LLM nélkül)")
     print("=" * 72)
     corpus = sanity_check()
     questions_meta, questions = rm.load_questions()
-    pairs = runs(modes, variants)
+    pairs = runs(modes, variants, match_to)
     print(f"Kérdéssor: {len(questions)} kérdés, futások: {', '.join(label(m, v) for m, v in pairs)}, ismétlés: {repeats}")
 
     done, records = load_records(RETRIEVE_FILE, "retrieve")
     meta = {"phase": "retrieve", **base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)}
+    external = budget_lookup(load_records(budget_from, "budget-from")[1]) if budget_from else None
+    if budget_from:
+        meta["budget_from"] = budget_from
 
     total = len(pairs) * repeats * len(questions)
     step = 0
@@ -199,20 +259,30 @@ def run_retrieval(modes, repeats, variants=("full",)):
                 step += 1
                 if (mode, variant, repeat, q["id"]) in done:
                     continue
+                budget = char_budget(mode, variant, repeat, q["id"],
+                                     external if external is not None else budget_lookup(records))
+                kg_variant = variant if mode == "kg" else None
                 t0 = time.time()
-                r = rag.retrieve_sources(q["question"], search_mode=mode, kg_variant=variant)
+                r = rag.retrieve_sources(q["question"], search_mode=search_mode_of(mode), kg_variant=kg_variant,
+                                         char_budget=budget)
                 elapsed = time.time() - t0
                 sources = r["sources"]
-                retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=r["graph_stats"])
+                ctx_chars, ctx_sha1 = context_fields(r["results"], r["guard"])
+                retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=r["graph_stats"],
+                                                context_chars=ctx_chars)
                 records.append({
                     **base_record(mode, variant, repeat, q),
                     "sources": source_list(sources),
                     "stats": {"search_mode": mode, "guard": r["guard"], "graph": r["graph_stats"]},
+                    "char_budget": budget,
+                    "context_chars": ctx_chars,
+                    "context_sha1": ctx_sha1,
                     "retrieval": retrieval,
                     "retrieval_time_s": round(elapsed, 2),
                 })
                 print(f"  [{step}/{total}] {label(mode, variant)} ism. {repeat} {q['id']}: {len(sources)} forrás, "
-                      f"recall@5={fmt(retrieval['recall@5'], 2)}, gráf hozott relevánst: {retrieval['graph']['graph_helped']}")
+                      f"{ctx_chars} kar." + (f" / {budget} keret" if budget is not None else "") +
+                      f", recall@5={fmt(retrieval['recall@5'], 2)}, recall@ctx={fmt(retrieval['recall@ctx'], 2)}")
         save_records(RETRIEVE_FILE, meta, records)
 
     save_records(RETRIEVE_FILE, meta, records)
@@ -344,6 +414,8 @@ def check_determinism(gen_records):
             second = per_repeat[other]
             if first["sources"] != second["sources"]:
                 mismatches.append(f"{mode}/{qid}: a találati sor eltér")
+            elif first.get("context_sha1") != second.get("context_sha1"):
+                mismatches.append(f"{mode}/{qid}: a kontextus szövege eltér")
             elif first["retrieval"] != second["retrieval"]:
                 mismatches.append(f"{mode}/{qid}: a retrieval-metrika eltér")
     return compared, mismatches
@@ -365,6 +437,8 @@ def run_report(source=None, report_path=None, with_triad=True):
         with open(SCORE_JSON, encoding="utf-8") as fh:
             scored = json.load(fh).get("records", [])
     triad_lookup = {marker(s): s for s in scored}
+    if scored:
+        print(f"Triád-context: {(gen_data.get('meta') or {}).get('context_source') or 'deduplikált forráslista (generator-v1 előtti, a triád torz)'}")
 
     print("\n" + "=" * 72)
     print("Determinizmus-ellenőrzés")
@@ -421,6 +495,60 @@ def run_report(source=None, report_path=None, with_triad=True):
                   f"{fmt(triad_means['groundedness'], 2):<8}"
                   f"{fmt(triad_means['answer_relevance'], 2):<8}")
 
+    if any(r.get("context_chars") is not None for r in gen_records):
+        print("\n" + "=" * 72)
+        print("Kontextus: a generátornak átadott teljes szöveg (rag.build_context)")
+        print("=" * 72)
+        for qtype in types + ["ÖSSZES"]:
+            print(f"\n--- {qtype} ---")
+            header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}"
+                      f"{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
+            print(header)
+            print("-" * len(header))
+            for mode in modes:
+                s = summary.get(f"{qtype}|{mode}")
+                if not s:
+                    continue
+                m = s["retrieval"]
+                print(f"{mode:<24}{s['n']:<5}{fmt(m['recall@5']):<8}{fmt(m['recall@10']):<8}{fmt(m['ndcg@10']):<9}"
+                      f"{fmt(m['precision@10']):<8}{fmt(m['recall@ctx']):<8}{fmt(m['context_chars'], 0):<8}"
+                      f"{fmt(m['n_sections'], 1):<7}{fmt(m['relevant_per_1k']):<8}")
+
+        budgeted = [r for r in gen_records if r.get("char_budget") is not None and r.get("context_chars") is not None]
+        if budgeted:
+            print("\nKeret-diagnosztika (rerank_budget / rerank_matched):")
+            budget_summary = {}
+            for mode in sorted({record_label(r) for r in budgeted}):
+                sub = [r for r in budgeted if record_label(r) == mode]
+                st = [r["stats"]["graph"] or {} for r in sub]
+                over = [r["question_id"] for r in sub if r["context_chars"] > r["char_budget"]]
+                exhausted = sorted({r["question_id"] for r, g in zip(sub, st) if g.get("exhausted")})
+                seed_over = sorted({r["question_id"] for r, g in zip(sub, st) if g.get("seed_over_budget")})
+                fill = mean(r["context_chars"] / r["char_budget"] for r in sub if r["char_budget"])
+                budget_summary[mode] = {"n": len(sub), "over_budget": over, "exhausted": exhausted,
+                                        "seed_over_budget": seed_over, "mean_fill": fill,
+                                        "mismatch_chars_used": sum(1 for r, g in zip(sub, st)
+                                                                   if not r["stats"].get("guard")
+                                                                   and g.get("chars_used") != r["context_chars"])}
+                print(f"  {mode}: n={len(sub)}, átlagos kitöltés {fmt(fill)}, keret felett: {len(over)}, "
+                      f"jelöltek elfogytak (a keret nem telt meg): {len(exhausted)} {exhausted}, "
+                      f"a seedek egyedül is a keret felett: {len(seed_over)} {seed_over}, "
+                      f"chars_used ≠ context_chars: {budget_summary[mode]['mismatch_chars_used']}")
+            summary["budget_diagnostics"] = budget_summary
+
+    # páros statisztika kérdésenként: csak a bemenetben meglévő párokra (paired_stats.py)
+    paired = {}
+    rows = ps.pair_table(gen_records, ps.RETRIEVAL_PAIRS, ps.RETRIEVAL_METRICS, ps.retrieval_value)
+    if rows:
+        paired["retrieval"] = {"rows": rows, "decision": ps.decide(rows)}
+        ps.print_table(rows, "Páros statisztika, retrieval; * = fő pár")
+        if paired["retrieval"]["decision"]:
+            ps.print_decision(paired["retrieval"]["decision"])
+    rows = ps.pair_table(scored, ps.TRIAD_PAIRS, ps.TRIAD_METRICS, ps.triad_value) if scored else []
+    if rows:
+        paired["triad"] = {"rows": rows}
+        ps.print_table(rows, "Páros statisztika, triád")
+
     print("\nGraph Utilization részletei:")
     for r in gen_records:
         graph = r["retrieval"]["graph"]
@@ -433,16 +561,20 @@ def run_report(source=None, report_path=None, with_triad=True):
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump({"meta": gen_data.get("meta"), "determinism":
                    {"compared": compared, "mismatches": mismatches},
-                   "summary": summary}, fh, ensure_ascii=False, indent=2)
+                   "summary": summary, "paired": paired}, fh, ensure_ascii=False, indent=2)
     print(f"\nMentve: {report_path}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Relevancia-alapú A/B kiértékelés: retrieval-metrikák + RAG-triád")
     parser.add_argument("--phase", choices=["retrieve", "generate", "score", "grounding", "report", "all"], default="all")
-    parser.add_argument("--modes", nargs="+", choices=list(SEARCH_MODES), default=list(SEARCH_MODES))
+    parser.add_argument("--modes", nargs="+", choices=list(SEARCH_MODES + CONTROL_MODES), default=list(SEARCH_MODES))
     parser.add_argument("--kg-variant", nargs="+", choices=list(KG_VARIANTS), default=["full"],
                         help="a kg mód ablációs változatai (melyik fogalom–fogalom réteg él)")
+    parser.add_argument("--match-to", nargs="+", choices=list(MATCH_REFS), default=["kg", "graphrag"],
+                        help="a rerank_matched referenciái: kérdésenként ezek kontextushosszára illeszt")
+    parser.add_argument("--budget-from", default=None,
+                        help="retrieval.json, amelyből a rerank_matched a referencia hosszát veszi")
     parser.add_argument("--repeats", type=int, default=REPEATS)
     parser.add_argument("--out-dir", default=None, help="külön kimeneti könyvtár (füstteszthez)")
     args = parser.parse_args()
@@ -450,10 +582,10 @@ if __name__ == "__main__":
         set_out_dir(args.out_dir)
 
     if args.phase == "retrieve":
-        run_retrieval(tuple(args.modes), args.repeats, tuple(args.kg_variant))
+        run_retrieval(tuple(args.modes), args.repeats, tuple(args.kg_variant), tuple(args.match_to), args.budget_from)
         run_report(RETRIEVE_FILE, RETRIEVE_REPORT_JSON, with_triad=False)
     if args.phase in ("generate", "all"):
-        run_generation(tuple(args.modes), args.repeats, tuple(args.kg_variant))
+        run_generation(tuple(args.modes), args.repeats, tuple(args.kg_variant), tuple(args.match_to), args.budget_from)
     if args.phase in ("score", "all"):
         run_scoring()
     if args.phase in ("grounding", "all"):
