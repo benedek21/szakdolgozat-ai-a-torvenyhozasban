@@ -23,7 +23,7 @@ def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
         if len(points) == 1:
             _append_recursive(chunks, para, limit)
         else:
-            # Szülő-gyermek kontextus örökítése: a bevezetőt minden alponthoz hozzáfűzzük
+            # Szülő-gyermek kontextus örökítése
             for point in points[1:]:
                 # Felesleges ismétlések elkerülése
                 combined = parent_context if parent_context == point.strip() else f"{parent_context} {point.strip()}"
@@ -32,7 +32,7 @@ def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
     return chunks
 
 def _append_recursive(chunks, text, limit):
-    # Ha a hierarchikus szakasz átlépi a limitet, alkalmazza az eredeti átfedéses mondatvágást
+    # Ha a hierarchikus szakasz átlépi a limitet, átfedéses mondatvágás
     if len(text) <= limit:
         if text not in chunks:
             chunks.append(text)
@@ -165,8 +165,8 @@ def process_chunks(dry_run: bool = True, all_versions: bool = False):
             conn.commit()
             print(f"\nMentés sikeres.")
         else:
-            print(f"\nDRY RUN módban futott. A változások nem lettek mentve.")
-            print(f"Az éles futtatáshoz: python chunker.py [--all-versions] (a --dry-run nélkül)")
+            print(f"\nTeszt módban futott. A változások nem lettek mentve.")
+            print(f"Az éles futtatáshoz: python chunker.py [--all-versions]")
 
 if __name__ == "__main__":
     import argparse

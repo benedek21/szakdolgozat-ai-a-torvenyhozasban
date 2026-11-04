@@ -17,7 +17,7 @@ VERSION_DATES = """version_dates AS (
     FROM law_versions
 )"""
 
-# a ma hatályos, feldolgozott verziók szűrője (ls, lv, vd aliasokkal)
+# a ma hatályos, feldolgozott verziók szűrője 
 CURRENT_FILTER = """lv.processing_status IN ('extracted', 'processed')
   AND lv.valid_from <= CURRENT_DATE
   AND (vd.valid_to IS NULL OR vd.valid_to >= CURRENT_DATE)"""

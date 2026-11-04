@@ -1,7 +1,6 @@
 from main import session
 
-STATUS_LABELS = [("unchanged", "Változatlan: "), ("modified", "Módosított:  "),
-                 ("added", "Hozzáadott:  "), ("removed", "Törölt:      ")]
+STATUS_LABELS = [("unchanged", "Változatlan: "), ("modified", "Módosított: "), ("added", "Hozzáadott: "), ("removed", "Törölt: ")]
 
 
 def print_counts(stats, indent):
@@ -71,10 +70,10 @@ def run_gap_analysis(dry_run: bool = True):
                 conn.commit()
 
             print(f"\n  {law_name} összesítő:")
-            print_counts(law_stats, "    ")
+            print_counts(law_stats, "    ") 
 
         print(f"\n{'=' * 60}")
-        print(f"    Végeredmény {'(DRY RUN - nincs mentés)' if dry_run else '(MENTVE)'}")
+        print(f"    Végeredmény {'(Teszt mód - nincs mentés)' if dry_run else '(Mentve)'}")
         print(f"{'=' * 60}")
         total = sum(total_stats.values())
         print(f"Összes összehasonlított sor: {total}")
@@ -82,9 +81,9 @@ def run_gap_analysis(dry_run: bool = True):
                               ("added", "Hozzáadott:  "), ("removed", "Törölt:      ")]:
             print(f"  {label}{total_stats[status]} ({100 * total_stats[status] / total if total else 0:.2f}%)")
         if dry_run:
-            print(f"\nDRY RUN módban futott, az eredmények nem kerültek mentésre.")
+            print(f"\nTeszt módban futott, az eredmények nem kerültek mentésre.")
 
 
 if __name__ == "__main__":
-    print("ÉLES futtatás - változások mentése:")
+    print("Éles futtatás - változások mentése:")
     run_gap_analysis(dry_run=False)

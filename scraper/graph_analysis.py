@@ -2,8 +2,7 @@ import networkx as nx
 
 from main import session, VERSION_DATES, CURRENT_FILTER
 
-# a section_references internal / cross_law éleiből és a hatályos law_sections csomópontjaiból épít irányított
-# gráfot, és metrikákat számol
+# a section_references internal / cross_law éleiből és a hatályos law_sections csomópontjaiból épít irányított gráfot, és metrikákat számol
 # csomópont: egy ma hatályos jogszabályi szakasz
 # él: section_references sor
 #     - internal: azonos law_id belül, src -> dst
@@ -13,6 +12,7 @@ def build_graph(cursor):
     cursor.execute("SELECT id, topic FROM laws;")
     topic_to_law_id = {topic: law_id for law_id, topic in cursor.fetchall()}
 
+    # csomópont lekérdezése
     cursor.execute(f"""
         WITH {VERSION_DATES}
         SELECT lv.law_id, ls.section_number
@@ -25,6 +25,7 @@ def build_graph(cursor):
     G = nx.DiGraph()
     G.add_nodes_from(cursor.fetchall())
 
+    # élek lekérdezése
     cursor.execute("""
         SELECT law_id, src_section_number, dst_section_number, ref_type, dst_law_topic
         FROM section_references
@@ -32,6 +33,7 @@ def build_graph(cursor):
           AND (valid_to IS NULL OR valid_to >= CURRENT_DATE);
     """)
     edges_added = edges_skipped = 0
+
     for law_id, src_sec, dst_sec, ref_type, dst_topic in cursor.fetchall():
         dst_law_id = topic_to_law_id.get(dst_topic) if ref_type == "cross_law" else law_id
         src_node, dst_node = (law_id, src_sec), (dst_law_id, dst_sec)
@@ -42,8 +44,7 @@ def build_graph(cursor):
         G.add_edge(src_node, dst_node, ref_type=ref_type)
         edges_added += 1
 
-    # a DiGraph összevonja az ismétlődő (src, dst) párokat, ezért a tényleges élszám
-    # kevesebb lehet, mint a beolvasott él-sorok száma
+    # a DiGraph összevonja az ismétlődő (src, dst) párokat, ezért a tényleges élszám kevesebb lehet, mint a beolvasott él-sorok száma
     print(f"Csomópontok: {G.number_of_nodes()}")
     print(f"Élek: {G.number_of_edges()}")
     print(f"Beolvasott él-sorok: {edges_added} (ebből duplikált, összevont pár: {edges_added - G.number_of_edges()})")

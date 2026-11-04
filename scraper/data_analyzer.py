@@ -5,8 +5,7 @@ from parser import generate_hash
 
 
 def clean_text_pipeline(text: str) -> str:
-    # a teljes tisztítási pipeline; a sorrend fontos: előbb a sorvégi elválasztás (mielőtt a sortörések
-    # eltűnnek), utána a whitespace, végül a kisebb formázási hibák
+    # a teljes tisztítási pipeline
     if not text:
         return ""
     text = re.sub(r'(\w)-\n\s*(\w)', r'\1\2', text)                 # "adó-\nalany" -> "adóalany"
@@ -40,21 +39,21 @@ def run_cleaning(dry_run: bool = True):
             if len(sample_changes) < 100:
                 sample_changes.append((content[:200], cleaned[:200]))
             if not dry_run:
-                # soronkénti frissítés id alapján: nem érint azonos szövegű más szakaszokat
+                # soronkénti frissítés id alapján - nem érinti az azonos szövegű szakaszokat
                 cursor.execute(
                     "UPDATE law_sections SET content = %s, content_hash = %s WHERE id = %s",
                     (cleaned, generate_hash(law_id, section_number, cleaned), row_id)
                 )
 
         print(f"\n{'=' * 60}")
-        print(f"EREDMÉNY {'(DRY RUN - nincs mentés)' if dry_run else '(MENTVE)'}")
+        print(f"Eredmény {'(Teszt mód - nincs mentés)' if dry_run else '(Mentve)'}")
         print(f"{'=' * 60}")
         print(f"Összes rekord:    {len(rows)}")
         print(f"Módosult volna:   {changed_count}")
         print(f"Változatlan:      {len(rows) - changed_count}")
 
         if sample_changes:
-            print(f"\nMINTA VÁLTOZÁSOK (első {len(sample_changes)}):")
+            print(f"\nMinta változások (első {len(sample_changes)}):")
             for i, (original, cleaned) in enumerate(sample_changes, 1):
                 print(f"\n--- {i}. változás ---")
                 print(f"ELŐTTE: {original}")
@@ -64,10 +63,10 @@ def run_cleaning(dry_run: bool = True):
             conn.commit()
             print(f"\nMentés sikeres.")
         else:
-            print(f"\nDRY RUN módban futtattad. A változások NEM lettek mentve.")
+            print(f"\nTeszt módban futtattad. A változások nem lettek mentve.")
             print(f"Az éles futtatáshoz: run_cleaning(dry_run=False)")
 
 
 if __name__ == "__main__":
-    print("ÉLES futtatás - változások mentése:")
+    print("Éles futtatás - változások mentése:")
     run_cleaning(dry_run=False)
