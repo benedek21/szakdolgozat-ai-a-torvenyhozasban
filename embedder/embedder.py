@@ -7,8 +7,6 @@ from dotenv import load_dotenv
 load_dotenv()
 DB_URL = os.getenv("DATABASE_URL")
 
-# MODEL_NAME = "BAAI/bge-m3"
-# BATCH_SIZE = 32
 MODEL_NAME = "intfloat/multilingual-e5-large"
 BATCH_SIZE = 64
 
@@ -21,8 +19,8 @@ def get_device():
 
 def run_embedding(dry_run: bool = True):
     # feltölti az embedding vektorokat a document_chunks táblába
-    # csak azokat a chunkokat dolgozza fel, amelyekhez még nincs vektor (embedding IS NULL)
-    # így újrafuttatás esetén csak az új chunkokat vektorizálja
+    # csak azokat a chunkokat dolgozza fel, amelyekhez még nincs vektor
+    # újrafuttatás esetén csak az új chunkokat vektorizálja
     # args:
     # dry_run: ha True, csak az első batch-et dolgozza fel és megmutatja az eredményt, nem menti el
 
@@ -37,8 +35,6 @@ def run_embedding(dry_run: bool = True):
         conn = psycopg2.connect(DB_URL)
         cursor = conn.cursor()
 
-        # újrahasznosítás: ugyanaz a chunk_text (pl. változatlan szakasz egy másik verzióban) ugyanazt a
-        # vektort kapja, amit már kódoltunk; a vektor csak a chunk_text-től függ
         reuse_src = """(SELECT DISTINCT ON (chunk_text) chunk_text, embedding FROM document_chunks
                         WHERE embedding IS NOT NULL ORDER BY chunk_text, id) s"""
         reuse_cond = "t.embedding IS NULL AND t.chunk_text = s.chunk_text"
@@ -50,7 +46,6 @@ def run_embedding(dry_run: bool = True):
             print(f"Átvett embedding (azonos chunk_text): {cursor.rowcount}")
             conn.commit()
 
-        # a még nem vektorizált chunkok; az azonos szövegűek egyszer kódolódnak
         cursor.execute("""
             SELECT chunk_text, array_agg(id ORDER BY id)
             FROM document_chunks
@@ -69,7 +64,7 @@ def run_embedding(dry_run: bool = True):
         if dry_run:
             # dry run módban csak az első batch-et dolgozza fel
             chunks = chunks[:BATCH_SIZE]
-            print(f"DRY RUN: csak az első {len(chunks)} chunk feldolgozása.")
+            print(f"Teszt mód: csak az első {len(chunks)} chunk feldolgozása.")
 
         processed = 0
         for batch_start in range(0, len(chunks), BATCH_SIZE):
@@ -100,13 +95,13 @@ def run_embedding(dry_run: bool = True):
             print(f"  [{processed}/{total}] {pct:.1f}% kész")
 
         print(f"\n{'=' * 60}")
-        print(f"EREDMÉNY {'(DRY RUN - nincs mentés)' if dry_run else '(MENTVE)'}")
+        print(f"Eredmény {'(Teszt mód - nincs mentés)' if dry_run else '(Mentve)'}")
         print(f"{'=' * 60}")
         print(f"Feldolgozott egyedi szövegek: {processed}")
         print(f"Vektor dimenziók:     {embeddings.shape[1]}")
 
         if dry_run:
-            print(f"\nDRY RUN módban futott. A vektorok NEM lettek mentve.")
+            print(f"\nTeszt módban futott. A vektorok nem lettek mentve.")
             print(f"Az éles futtatáshoz: run_embedding(dry_run=False)")
 
     except Exception as e:
@@ -119,5 +114,5 @@ def run_embedding(dry_run: bool = True):
             conn.close()
 
 if __name__ == "__main__":
-    print("ÉLES futtatás - vektorok mentése:")
+    print("Éles futtatás - vektorok mentése:")
     run_embedding(dry_run=False)

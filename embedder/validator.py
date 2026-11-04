@@ -9,13 +9,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-LLM_MODEL = os.getenv("JUDGE_MODEL", "qwen2.5:7b")    # bíró; cseréje előtt bírók összevetése kell (munkanapló)
+LLM_MODEL = os.getenv("JUDGE_MODEL", "qwen2.5:7b")    
 
-# NLI Model neve
 NLI_MODEL_NAME = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 
-# az NLI a GPU-n fut, de csak üres Ollamánál (6 GB VRAM): a nli_session előbb kiüríti az Ollamát, utána a
-# GPU-t felszabadítja; NLI_DEVICE=cpu kényszeríti a CPU-t (egy gráfos rekord így percekig tart)
 NLI_DEVICE = os.getenv("NLI_DEVICE", "cuda")
 OLLAMA_UNLOAD_TIMEOUT_S = 30
 JUDGE_NUM_PREDICT = 512
@@ -23,8 +20,6 @@ JUDGE_NUM_CTX_MIN = 8192
 JUDGE_NUM_CTX_MAX = 16384
 JUDGE_CHARS_PER_TOKEN = 1.9
 
-# groundedness: NLI-párok, premissza = kontextus-ablak, hipotézis = a válasz egy mondata (SummaC-ZS-szerű)
-# az mDeBERTa 512 tokenje a [CLS] p [SEP] h [SEP] párra vonatkozik; a paraméterek előre rögzítve (2026-11-03)
 NLI_MAX_TOKENS = 512
 NLI_HYP_TOKENS = 128        # egy válaszmondat ennél hosszabb része levágódik
 NLI_WINDOW_TOKENS = NLI_MAX_TOKENS - NLI_HYP_TOKENS - 3
@@ -34,7 +29,7 @@ NLI_BATCH = 16
 GROUNDEDNESS_METHOD = f"nli-window-v1 (ablak {NLI_WINDOW_TOKENS} tok, lépés {NLI_STRIDE}, mondatonként max, átlag)"
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ\"„(])")
 
-# lazy loading: csak az első groundedness híváskor töltődik be, CPU-ra; a GPU-ra a nli_session viszi
+# lazy loading: csak az első groundedness híváskor töltődik be, CPU-ra
 _nli = None
 _nli_active = False
 
@@ -54,7 +49,6 @@ def get_nli():
     return _nli
 
 def ollama_unload():
-    # minden betöltött Ollama-modell azonnali kiürítése (keep_alive 0), majd várakozás, amíg a VRAM felszabadul
     names = [m["name"] for m in requests.get(f"{OLLAMA_HOST}/api/ps", timeout=10).json().get("models", [])]
     if not names:
         return names
@@ -69,7 +63,6 @@ def ollama_unload():
 
 @contextmanager
 def nli_session():
-    # az NLI-modell a blokk idejére a GPU-n (előtte az Ollama kiürül), utána vissza a CPU-ra, a VRAM felszabadul
     global _nli_active
     if _nli_active:
         yield
@@ -96,23 +89,7 @@ def _judge_num_ctx(prompt: str):
         return None
     return max(JUDGE_NUM_CTX_MIN, needed)
 
-_judge_caps = None
-
-def _judge_thinks():
-    # gondolkodó bírónál (qwen3.x) a gondolkodást kikapcsoljuk: a JSON-formátummal együtt lassú és csonkol;
-    # a nem gondolkodó modellnek (qwen2.5) a think kulcs nem megy el, így a kérés változatlan
-    global _judge_caps
-    if _judge_caps is None:
-        try:
-            r = requests.post(f"{OLLAMA_HOST}/api/show", json={"model": LLM_MODEL}, timeout=30)
-            _judge_caps = r.json().get("capabilities") or []
-        except (requests.RequestException, ValueError):
-            _judge_caps = []
-    return "thinking" in _judge_caps
-
 def ask_llm_json(prompt: str):
-    # chain-of-thought és strukturált JSON kimenet kérése az LLM-től
-    # hiba esetén None-t ad vissza
     num_ctx = _judge_num_ctx(prompt)
     if num_ctx is None:
         print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, "
@@ -131,8 +108,6 @@ def ask_llm_json(prompt: str):
             "num_ctx": num_ctx
         }
     }
-    if _judge_thinks():
-        body["think"] = False
     try:
         response = requests.post(f"{OLLAMA_HOST}/api/generate", json=body, timeout=300)
         response.raise_for_status()
@@ -148,7 +123,6 @@ def ask_llm_json(prompt: str):
         print(f"Hiba: {e}")
         return None
 
-# a két bírós pont közös promptja; a feladat, a skála és a pontozott szöveg tér el
 _JUDGE_PROMPT = """Értékeld, hogy {task}
 Gondold végig lépésről lépésre (Chain-of-Thought), majd adj egy pontszámot 0.0 és 1.0 között.
 {scale}
@@ -162,7 +136,6 @@ Kérdés: {query}
 """
 
 def _judge_score(**fields):
-    # chain-of-thought után pontszám; visszatérés: float [0,1], vagy None, ha a bíró modell hibázott
     result = ask_llm_json(_JUDGE_PROMPT.format(**fields))
     if result is None or "score" not in result:
         return None
@@ -183,22 +156,16 @@ def score_answer_relevance(query: str, answer: str):
                         query=query, label="Válasz", text=answer[:4000])
 
 def answer_sentences(answer: str) -> list:
-    # a túl rövid darab (felsorolásjel, „Igen.”) nem állítás; ha semmi nem marad, a teljes válasz egy hipotézis
     parts = [s.strip() for s in _SENTENCE_RE.split(answer.strip())]
     sents = [s for s in parts if len(s) >= NLI_MIN_SENTENCE_CHARS]
     return sents or ([answer.strip()] if answer.strip() else [])
 
 def context_windows(context: str, tok) -> list:
-    # átfedő tokenablakok a teljes kontextuson, így a vége is premissza lehet (nem csak az első 512 token)
     ids = tok(context, add_special_tokens=False)["input_ids"]
     starts = range(0, max(1, len(ids) - NLI_WINDOW_TOKENS + NLI_STRIDE), NLI_STRIDE)
     return [tok.decode(ids[s:s + NLI_WINDOW_TOKENS]) for s in starts]
 
 def score_groundedness_nli(context: str, answer: str):
-    # groundedness mérése lokális NLI modellel (mDeBERTa, entailment/neutral/contradiction)
-    # minden válaszmondatra: max a kontextus-ablakokon át; a végső pont a mondatok átlaga
-    # mondatpontszám: entailment - 0,8 * contradiction - 0,3 * neutral, [0,1]-re vágva
-    # nli_session nélkül hívva maga nyit egyet (kiüríti az Ollamát); sok rekordnál a hívó nyissa egyszer
     try:
         tok, model, labels = get_nli()
         sents = answer_sentences(answer)
@@ -226,8 +193,6 @@ def score_groundedness_nli(context: str, answer: str):
         return None
     
 def validate(query: str, context: str, answer: str) -> dict:
-    # a három pontszám bármelyike lehet None, ha az adott mérő hibázott
-    # sorrend: előbb a két LLM-bírós pont, utána az NLI (az kiüríti az Ollamát, a bírót ne kelljen újratölteni)
     context_relevance = score_context_relevance(query, context)
     answer_relevance = score_answer_relevance(query, answer)
     return {

@@ -140,7 +140,7 @@ def process_chunks(dry_run: bool = True, all_versions: bool = False):
                 chunk_counter += 1
 
         print(f"\n{'=' * 60}")
-        print(f"Eredmény {'(DRY RUN - nincs mentés)' if dry_run else '(MENTVE)'}")
+        print(f"Eredmény {'(Teszt mód - nincs mentés)' if dry_run else '(MENTVE)'}")
         print(f"{'=' * 60}")
         print(f"Feldolgozott szakaszok: {len(sections)}")
         print(f"Generált chunkok:       {chunk_counter}")
@@ -175,5 +175,5 @@ if __name__ == "__main__":
                     help="minden verzió chunkolása (historikus keresés); a meglévő chunkokhoz nem nyúl")
     ap.add_argument("--dry-run", action="store_true", help="csak kiírja az eredményt, nem ment")
     args = ap.parse_args()
-    print(f"Chunker futtatás{' (DRY RUN)' if args.dry_run else ' - változások mentése'}:")
+    print(f"Chunker futtatás{' (Teszt mód)' if args.dry_run else ' - változások mentése'}:")
     process_chunks(dry_run=args.dry_run, all_versions=args.all_versions)

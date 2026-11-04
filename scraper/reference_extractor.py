@@ -148,7 +148,7 @@ def extract_all_references(all_versions=False, dry_run=False):
                     })
 
         if dry_run:
-            print("DRY RUN: nincs mentés.")
+            print("Teszt mód: nincs mentés.")
         else:
             # idempotens mentés; a historikus mód csak új verziók éleit szúrja be
             if not all_versions:

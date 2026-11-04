@@ -1,4 +1,4 @@
-# Páros statisztika kérdésenként (SEED_P0_MERETKONTROLL.md 2.4, előregisztráció: munkanaplo.md 2026-11-03 késő este).
+# Páros statisztika kérdésenkénte).
 # A ismétlések átlaga egy kérdésnek számít; a különbség mindig A − B.
 #
 #  docker compose run --rm embedder python /app/paired_stats.py --retrieval /app/eval_out_p0_retrieve/retrieval.json \
@@ -19,7 +19,7 @@ TYPES = ("ÖSSZES", "multi_section", "single_section")
 RETRIEVAL_METRICS = ("recall@5", "recall@10", "ndcg@10", "recall@ctx", "precision@10")
 TRIAD_METRICS = ("context_relevance", "groundedness", "answer_relevance")
 
-# (A, B, szerep); a fő pár az előregisztráció döntési szabályának tárgya
+# (A, B, szerep)
 RETRIEVAL_PAIRS = [
     ("kg/full", "rerank_matched/kg", "fő"),
     ("kg/full", "rerank_budget", "feltáró"),
@@ -53,7 +53,6 @@ def per_question(records, metric, value_of):
     return {k: sum(v) / len(v) for k, v in acc.items()}, types
 
 def bootstrap_ci(diffs, n=BOOTSTRAP_N, seed=BOOTSTRAP_SEED):
-    # percentilis CI; tesztenként saját, azonos seedű generátor, így az eredmény nem függ a tábla sorrendjétől
     rng = np.random.default_rng(seed)
     d = np.asarray(diffs, dtype=float)
     idx = rng.integers(0, len(d), size=(n, len(d)))
@@ -68,14 +67,13 @@ def paired_test(a, b):
     out = {"n": len(d), "mean_a": float(np.mean(a)), "mean_b": float(np.mean(b)), "mean_diff": float(d.mean()),
            "wins": wins, "losses": losses, "ties": ties}
     out["ci_low"], out["ci_high"] = bootstrap_ci(d)
-    # minden különbség 0: a próba nem értelmezett (scipy hibát dobna)
     out["wilcoxon_p"] = (float(stats.wilcoxon(d, zero_method="pratt", alternative="two-sided").pvalue)
                          if wins + losses else None)
     out["sign_p"] = float(stats.binomtest(wins, wins + losses, 0.5).pvalue) if wins + losses else None
     return out
 
 def holm(pvalues):
-    # Holm–Bonferroni lépcsős korrekció; a None (nem értelmezett) a családból kimarad
+    # Holm–Bonferroni lépcsős korrekció; a None (nem értelmezett) 
     idx = sorted((i for i, p in enumerate(pvalues) if p is not None), key=lambda i: pvalues[i])
     m = len(idx)
     adj = [None] * len(pvalues)
@@ -100,7 +98,6 @@ def pair_table(records, pairs, metrics, value_of):
                     continue
                 res = paired_test([vals[(a, q)] for q in qids], [vals[(b, q)] for q in qids])
                 rows.append({"a": a, "b": b, "role": role, "metric": metric, "type": qtype, **res})
-    # feltáró korrekció: kérdéstípusonként a teljes tábla (párok × metrikák) egy család
     for qtype in TYPES:
         fam = [r for r in rows if r["type"] == qtype]
         for r, p in zip(fam, holm([r["wilcoxon_p"] for r in fam])):
@@ -108,7 +105,6 @@ def pair_table(records, pairs, metrics, value_of):
     return rows
 
 def decide(rows):
-    # az előregisztrált szabály a fő páron, a multi_section kérdéseken; Holm a két elsődleges tesztre
     a, b = PRIMARY["pair"]
     prim = [next((r for r in rows if (r["a"], r["b"]) == (a, b) and r["type"] == PRIMARY["type"]
                   and r["metric"] == m), None) for m in PRIMARY["metrics"]]

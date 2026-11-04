@@ -1,5 +1,4 @@
-# bemenet: az ask_structured "sources" listája (rangsorolt) + a relevánsnak ítélt
-# (law, section) párok halmaza a kérdéssorból.
+# bemenet: az ask_structured "sources" listája  + a relevánsnak ítélt (law, section) párok halmaza a kérdéssorból.
 
 import json
 import math
@@ -11,8 +10,6 @@ QUESTIONS_FILE = "/app/tesztkerdesek.json"
 _WS = re.compile(r"\s+")
 
 def normalize_key(law_name, section_number):
-    # a kérdéssor a DB-ből vett short_name / section_number stringeket tartalmazza;
-    # a normalizálás csak whitespace + kisbetű, nem próbál formátumot kitalálni
     law = _WS.sub(" ", str(law_name or "")).strip().casefold()
     section = _WS.sub(" ", str(section_number or "")).strip().casefold()
     return (law, section)
@@ -21,12 +18,9 @@ def relevant_set(relevant_sections):
     return {normalize_key(r["law"], r["section"]) for r in relevant_sections}
 
 def ranked_keys(sources):
-    # a sources sorrendje a rangsor: a seedek (rerank-sorrendben) elöl, a gráf-szomszédok utánuk
     return [normalize_key(s.get("law_name"), s.get("paragraph")) for s in sources]
 
 def graph_keys(sources):
-    # a gráfból behúzott sorok similarity-je None (fetch_neighbour_texts 6. eleme None),
-    # a seedeknek mindig van koszinusz-hasonlóságuk
     return [
         normalize_key(s.get("law_name"), s.get("paragraph"))
         for s in sources
@@ -97,7 +91,6 @@ def context_metrics(ranked, relevant, context_chars):
     }
 
 def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VALUES, context_chars=None):
-    # context_chars: a generátornak átadott kontextus hossza (rag.build_context(results)); None, ha nincs mérve
     relevant = relevant_set(relevant_sections)
     ranked = ranked_keys(sources)
 
@@ -122,7 +115,6 @@ def mean(values):
     return sum(valid) / len(valid)
 
 def summarize(metrics_list, k_values=K_VALUES):
-    # metrics_list: question_metrics() kimenetek listája (egy mód + egy kérdéstípus csoportja)
     if not metrics_list:
         return {"n": 0}
     out = {"n": len(metrics_list), "mrr": mean([m["mrr"] for m in metrics_list])}
@@ -141,7 +133,6 @@ def summarize(metrics_list, k_values=K_VALUES):
     return out
 
 def load_questions(path=QUESTIONS_FILE):
-    # a kérdéssor + a korpusz-metaadat betöltése; a séma-ellenőrzés itt egy helyen van
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
     questions = data["questions"]

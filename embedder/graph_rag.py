@@ -1,6 +1,5 @@
 import datetime
 
-
 def _law_maps(cursor):
     cursor.execute("SELECT id, topic, short_name FROM laws;")
     rows = cursor.fetchall()
@@ -197,7 +196,6 @@ def fetch_neighbour_texts(cursor, neighbours, target_date=None, char_budget=0):
 
         parts = []
         for short_name, vf, vt, sec, txt in chunks:
-            # az első rész utáni "\n" elválasztó is a budgetbe számít
             extra = len(txt) + (1 if parts else 0)
             if used + extra > char_budget:
                 cut += 1

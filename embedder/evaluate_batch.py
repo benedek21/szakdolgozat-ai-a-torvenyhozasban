@@ -1,20 +1,8 @@
 # futtatás
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase generate
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase score
-#  docker compose run --rm embedder python /app/evaluate_batch.py --phase grounding     (NLI a GPU-n, kiüríti az Ollamát)
+#  docker compose run --rm embedder python /app/evaluate_batch.py --phase grounding     
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase report
-
-# teszt (külön kimenettel, hogy ne keveredjen a végleges méréssel)
-# --phase generate --modes kg --repeats 1 --out-dir /app/eval_out_kg_smoke
-
-# csak retrieval, LLM nélkül (percek alatt), a kg mód ablációs változataival:
-#  docker compose run --rm embedder python /app/evaluate_batch.py --phase retrieve --kg-variant full no_related no_typed no_concept_edges
-# a --kg-variant csak a kg módra hat; a rekord "variant" mezője a többi módnál null
-
-# P0 méretkontroll (SEED_P0_MERETKONTROLL.md): a rerank_budget fix kerettel, a rerank_matched kérdésenként a
-# referencia-mód (--match-to: kg = kg/full, graphrag) generátor-oldali kontextushosszára illesztve:
-#  docker compose run --rm embedder python /app/evaluate_batch.py --phase retrieve --modes rerank graphrag kg rerank_budget rerank_matched --repeats 1 --out-dir /app/eval_out_p0_retrieve
-# a referencia ugyanabban a futásban előbb fut; a generate fázisban a --budget-from retrieval.json adja
 
 import os
 import sys
@@ -35,16 +23,14 @@ import paired_stats as ps
 GENERATOR_MODEL = "gemma3:4b"
 JUDGE_MODEL = validator.LLM_MODEL
 SEARCH_MODES = ("rerank", "graphrag", "kg")
-CONTROL_MODES = ("rerank_budget", "rerank_matched")   # P0 méretkontroll, csak --modes-szal kérve fut
-GRAPH_MODES = ("graphrag", "kg")       # ezekben a gráfból jövő sor similarity-je None
+CONTROL_MODES = ("rerank_budget", "rerank_matched")  
+GRAPH_MODES = ("graphrag", "kg")   
 REPEATS = 2
 KG_VARIANTS = tuple(kg_search.KG_VARIANT_TYPES)
-# a rerank_matched változata a referencia neve; a keret a referencia-rekord context_chars-a
 MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
 
 TRIAD_KEYS = ["context_relevance", "groundedness", "answer_relevance"]
-# a rekord "context" mezője: a generátornak átadott rag.build_context(results), minden sorral. Az ez előtti
-# generations.json-okban (pl. eval_out_t7) a deduplikált forráslistából épült, a triádjuk ezért nem vethető össze.
+
 CONTEXT_SOURCE = "generator-v1"
 
 def set_out_dir(path):
@@ -57,8 +43,8 @@ def set_out_dir(path):
 set_out_dir("/app/eval_out")
 
 def runs(modes, variants, match_to=("kg",)):
-    # (mód, változat) párok: a kg mód minden változattal, a rerank_matched minden referenciával, a többi egyszer,
-    # változat nélkül. A rerank_matched a végére kerül, hogy a referenciája előtte lefusson.
+    # (mód, változat) párok: a kg mód minden változattal, a rerank_matched minden referenciával, a többi egyszer, változat nélkül 
+    # A rerank_matched a végére kerül, hogy a referenciája előtte lefusson.
     def vs(m):
         return variants if m == "kg" else match_to if m == "rerank_matched" else (None,)
     order = [m for m in modes if m != "rerank_matched"] + [m for m in modes if m == "rerank_matched"]
@@ -72,7 +58,6 @@ def context_digest(ctx):
     return len(ctx), hashlib.sha1(ctx.encode("utf-8")).hexdigest()
 
 def budget_lookup(records):
-    # (referencia-címke, ismétlés, kérdés) -> context_chars
     return {(record_label(r), r["repeat"], r["question_id"]): r["context_chars"]
             for r in records if r.get("context_chars") is not None}
 
@@ -90,7 +75,6 @@ def char_budget(mode, variant, repeat, qid, lookup):
     return budget
 
 def marker(r):
-    # a változat bevezetése előtti rekordokban nincs variant -> None
     return (r["mode"], r.get("variant"), r["repeat"], r["question_id"])
 
 def label(mode, variant):
@@ -144,7 +128,6 @@ def sanity_check():
     return {"sections": sections, "chunks_embedded": chunks}
 
 def load_records(path, phase):
-    # alapja: ami megvan, nem kell újra futtatni
     if not os.path.exists(path):
         return set(), []
     records = read_json(path).get("records", [])
@@ -157,7 +140,6 @@ def save_records(path, meta, records):
         json.dump({"meta": meta, "records": records}, fh, ensure_ascii=False, indent=2)
 
 def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",), budget_from=None):
-    # a kérdéssor minden (mód, változat, ismétlés) párosítása; generate=False: csak retrieval, LLM nélkül
     banner("1. kör — Generálás és retrieval-metrikák" if generate else "Csak retrieval (LLM nélkül)")
     corpus = sanity_check()
     questions_meta, questions = rm.load_questions()
@@ -168,11 +150,9 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
     done, records = load_records(path, "generate" if generate else "retrieve")
     if generate:
         if any("context_sha1" not in r for r in records):
-            # a régi rekordok context-je a deduplikált forráslista, nem a generátor kontextusa: nem keverhető
             print(f"Hiba: a {GEN_FILE} {CONTEXT_SOURCE} előtti rekordokat tartalmaz; új --out-dir kell.")
             sys.exit(1)
         rag.LLM_MODEL = GENERATOR_MODEL
-        # a rerank_matched kerete a retrieve fázis referencia-rekordjaiból (generátor-oldali hossz)
         budget_from = (budget_from or RETRIEVE_FILE) if "rerank_matched" in modes else None
         meta = {"generator_model": GENERATOR_MODEL, "context_source": CONTEXT_SOURCE}
     else:
@@ -196,7 +176,6 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
                     continue
                 if generate:
                     print(f"  [{step}/{total}] {q['id']} ({q['type']}) {q['question'][:50]}...")
-                # a referencia ugyanabban a futásban is lehet (retrieve), ezért a saját rekordok a tartalék
                 budget = char_budget(mode, variant, repeat, q["id"],
                                      external if external is not None else budget_lookup(records))
                 kw = {"search_mode": search_mode_of(mode), "kg_variant": variant if mode == "kg" else None,
@@ -252,7 +231,6 @@ def run_scoring():
 
         print(f"\n  [{i}/{len(gen_records)}] {record_label(r)}/{r['repeat']} | {r['question_id']} | {r['question'][:50]}...")
         t0 = time.time()
-        # a groundedness külön kör (run_grounding): az NLI a GPU-n üres Ollamát kér, itt a bíró van betöltve
         scores = {
             "context_relevance": validator.score_context_relevance(r["question"], r["context"]),
             "answer_relevance": validator.score_answer_relevance(r["question"], r["answer"]),
@@ -287,8 +265,6 @@ def write_scores_csv(scored):
             ])
 
 def run_grounding():
-    # 3. kör: a groundedness (NLI) a scores.json minden rekordjára, újrafuttatva felülír; az LLM-bíró pontjai
-    # maradnak (a bíró ugyanarra a bemenetre kérdésszinten ingadozik, a score kört ezért nem ismételjük)
     device = validator.nli_device()
     banner(f"3. kör — Groundedness ({validator.GROUNDEDNESS_METHOD}, {device})")
     if device != "cuda" and validator.NLI_DEVICE != "cpu":
@@ -348,7 +324,6 @@ def print_table(title, header, rows):
         print(row)
 
 def run_report(source=None, report_path=None, with_triad=True):
-    # source: a generate (alapértelmezés) vagy a retrieve fázis kimenete; utóbbinál nincs triád
     gen_data = read_json(source or GEN_FILE)
     report_path = report_path or REPORT_JSON
     gen_records = gen_data["records"]
@@ -445,7 +420,6 @@ def run_report(source=None, report_path=None, with_triad=True):
                       f"chars_used ≠ context_chars: {b['mismatch_chars_used']}")
             summary["budget_diagnostics"] = budget_summary
 
-    # páros statisztika kérdésenként: csak a bemenetben meglévő párokra (paired_stats.py)
     paired = {}
     rows = ps.pair_table(gen_records, ps.RETRIEVAL_PAIRS, ps.RETRIEVAL_METRICS, ps.retrieval_value)
     if rows:
