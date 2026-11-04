@@ -1,27 +1,22 @@
 """
-parquet_manager.py – Parquet export / import / in-memory betöltés
+parquet_manager.py – Parquet export / import
 ================================================================================
 
 Egyetlen tömörített Parquet fájlba menti a teljes vektorizált korpuszt
 (laws + law_versions + law_sections + document_chunks JOIN-olva),
-majd onnan visszatöltheti PostgreSQL-be, vagy közvetlenül memóriából
-szolgálja ki a RAG keresést pgvector nélkül.
+majd onnan visszatöltheti PostgreSQL-be.
 
 Használat (lokálisan, .env-ből olvassa a DB elérést):
     python database/parquet_manager.py export
     python database/parquet_manager.py import
     python database/parquet_manager.py import --file data/snapshots/corpus_20260929.parquet
     python database/parquet_manager.py info
-
-Python API:
-    from database.parquet_manager import load_in_memory
-    df, embeddings = load_in_memory()  # df: DataFrame, embeddings: np.ndarray (N x 1024)
 """
 
 import os
 import sys
 import argparse
-from datetime import datetime, date
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -276,80 +271,6 @@ def import_to_db(input_path: Path):
     conn.close()
 
     print(f"\nImport kész. Az adatbázis használatra kész.")
-
-
-def load_in_memory(parquet_path: Path = None):
-    if parquet_path is None:
-        parquet_path = _find_latest_snapshot()
-    if parquet_path is None:
-        raise FileNotFoundError(
-            f"Nincs Parquet snapshot a {SNAPSHOT_DIR} könyvtárban. "
-            f"Futtasd először: python database/parquet_manager.py export"
-        )
-
-    print(f"Parquet betöltése memóriába: {parquet_path}")
-    df = pd.read_parquet(parquet_path)
-
-    emb_list = df["embedding"].tolist()
-    embeddings = np.array(emb_list, dtype=np.float32)
-    print(f"  {len(df)} chunk, embedding shape: {embeddings.shape}")
-
-    df_without_emb = df.drop(columns=["embedding"])
-
-    return df_without_emb, embeddings
-
-
-def search_in_memory(query_embedding: np.ndarray, df: pd.DataFrame,
-                     embeddings: np.ndarray, law_filter: str = None,
-                     target_date=None, limit: int = 3):
-
-    import datetime
-
-    if target_date is None:
-        target_date = datetime.date.today()
-
-    # Szűrés: törvény és dátum
-    mask = pd.Series(True, index=df.index)
-
-    if law_filter:
-        mask &= df["topic"] == law_filter
-
-    if target_date:
-        mask &= df["valid_from"] <= target_date
-
-    filtered_indices = df.index[mask].to_numpy()
-
-    if len(filtered_indices) == 0:
-        return []
-
-    # Cosine similarity
-    filtered_embeddings = embeddings[filtered_indices]
-    similarities = filtered_embeddings @ query_embedding
-
-    # Top-k
-    k = min(limit, len(similarities))
-    top_k_local = np.argsort(similarities)[::-1][:k]
-    top_k_global = filtered_indices[top_k_local]
-
-    # Eredmények összeállítása – valid_to számítása
-    results = []
-    for idx, local_idx in zip(top_k_global, top_k_local):
-        row = df.iloc[idx]
-        sim = float(similarities[local_idx])
-
-        # valid_to: következő verzió valid_from - 1 nap (egyszerűsített)
-        valid_to = None  # a denormalizált Parquet-ben nincs explicit valid_to
-
-        results.append((
-            row["short_name"],
-            row["valid_from"],
-            valid_to,
-            row["section_number"],
-            row["chunk_text"],
-            sim
-        ))
-
-    return results
 
 
 def _find_latest_snapshot() -> Path | None:

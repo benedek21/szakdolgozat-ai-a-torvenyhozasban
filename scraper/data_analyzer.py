@@ -67,49 +67,6 @@ def fix_section_numbering(text: str) -> str:
     
     return text
 
-def normalize_cross_references(text: str) -> str:
-    # keresztbeutalások egységesítése
-    # a jogi szövegekben sokféle hivatkozás-forma előfordulhat, ezeket egységes alakra hozza:
-    # "5. § (7) bekezdésének" -> "5. § (7) bek."
-    # "3. § (1) bekezdés l) pontja" -> "3. § (1) bek. l) pont"
-    # "3. § 89. pontjától" -> "3. § 89. pont"
-    # "8. §-a szerinti" -> "8. § szerinti"  (ragozott § eltávolítása)   
-    # a saját bekezdésre utaló formákat ("e § (3) bekezdése", "(2)–(4) bekezdésben") nem érinti
-   
-    if not text:
-        return ""
-   
-    # 1. "N. § (N) bekezdésének/bekezdése/bekezdésben/bekezdést..." -> "N. § (N) bek."
-    text = re.sub(
-        r'(\d+(?:/[A-Z])?\.\ §(?:\ \(\w+\))?)\s*bekezdés\w*',
-        lambda m: m.group(1) + ' bek.',
-        text
-    )
-   
-    # 2. "N § (N) bek. N) pontja/pontján/pontjának..." -> "N § (N) bek. N) pont"
-    text = re.sub(
-        r'(\d+(?:/[A-Z])?\.\ §[^,;\.]{0,30})\s+([a-záéíóöőúüű\d]\))\s+pont\w*',
-        lambda m: m.group(1) + ' ' + m.group(2) + ' pont',
-        text
-    )
-   
-    # 3. "N § N. pontjától/pontja/pontjának..." (bekezdés nélkül) -> "N. § N. pont"
-    text = re.sub(
-        r'(\d+(?:/[A-Z])?\.\ §)\s+(\d+\.)\s+pont\w*',
-        lambda m: m.group(1) + ' ' + m.group(2) + ' pont',
-        text
-    )
-   
-    # 4. ragozott §: "N. §-a/§-ában/§-ával..." -> "N. §"
-    text = re.sub(r'(\d+(?:/[A-Z])?\.\ §)-\w+', r'\1', text)
-
-    # 5. whitespace normalizálása § körül
-    text = re.sub(r'(\d+)\s*\.\s*§', r'\1. §', text)
-   
-    return text
-
- 
-
 def clean_text_pipeline(text: str) -> str:
     # a teljes tisztítási pipeline - sorrendben alkalmazza a javításokat
 
@@ -125,7 +82,6 @@ def clean_text_pipeline(text: str) -> str:
     text = normalize_whitespace(text)
     text = fix_paragraph_sign_spacing(text)
     text = fix_section_numbering(text)
-    #text = normalize_cross_references(text)
     
     return text
 
@@ -219,10 +175,5 @@ def run_cleaning(dry_run: bool = True):
             conn.close()
 
 if __name__ == "__main__":
-    # ELŐSZÖR mindig dry_run=True
-    #print("DRY RUN futtatás - csak megmutatja a változásokat, nem menti el:")
-    #run_cleaning(dry_run=True)
-    
-    # Ha elégedett vagy az eredménnyel, kommenteld ki a fentit és futtasd ezt:
     print("ÉLES futtatás - változások mentése:")
-    run_cleaning(dry_run=False)   
+    run_cleaning(dry_run=False)

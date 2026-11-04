@@ -9,10 +9,6 @@ DB_URL = os.getenv("DATABASE_URL")
 ## 
 # A law_sections szövegéből kinyeri a jogszabályi hivatkozásokat a section_references (gráf élek) táblába
 
-KNOWN_TOPICS = {"AFA", "SZJA"}
-
-SECTION_TOKEN = r'\d+(?:/[A-Z])?\.\s*§'
-
 RANGE_PATTERN = re.compile(r'(\d+)\s*[-–]\s*(\d+)\.\s*§')
 
 SECTION_REF_PATTERN = re.compile(

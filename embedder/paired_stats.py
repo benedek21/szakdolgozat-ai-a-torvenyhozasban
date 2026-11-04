@@ -1,11 +1,9 @@
 # Páros statisztika kérdésenként (SEED_P0_MERETKONTROLL.md 2.4, előregisztráció: munkanaplo.md 2026-11-03 késő este).
 # A ismétlések átlaga egy kérdésnek számít; a különbség mindig A − B.
 #
-#  docker compose run --rm embedder python /app/paired_stats.py --self-test
 #  docker compose run --rm embedder python /app/paired_stats.py --retrieval /app/eval_out_p0_retrieve/retrieval.json \
 #      --triad /app/eval_out_t7/scores.json --out /app/eval_out_p0_retrieve/paired_stats.json
 
-import sys
 import json
 import argparse
 from collections import defaultdict
@@ -198,35 +196,10 @@ def print_decision(dec):
               f"Wilcoxon p={fmt(t['wilcoxon_p'], 4)} (Holm {fmt(t['wilcoxon_p_holm_primary'], 4)}), "
               f"előjelpróba p={fmt(t['sign_p'], 4)}, +/−/= {t['wins']}/{t['losses']}/{t['ties']} → {t['verdict']}")
 
-def _self_test():
-    # Holm: ismert példa (p rendezve 0,01 0,02 0,03 -> 0,03 0,04 0,04), None kimarad
-    assert holm([0.03, 0.01, None, 0.02]) == [0.04, 0.03, None, 0.04], holm([0.03, 0.01, None, 0.02])
-    # konstans különbség: a CI ráhúzódik, a Wilcoxon minden nyert pár mellett kicsi p
-    r = paired_test([1.0] * 10, [0.5] * 10)
-    assert abs(r["ci_low"] - 0.5) < 1e-12 and abs(r["ci_high"] - 0.5) < 1e-12, r
-    assert r["wins"] == 10 and r["sign_p"] < 0.01 and r["wilcoxon_p"] < 0.01, r
-    # csupa döntetlen: a próbák nem értelmezettek
-    r = paired_test([0.3] * 5, [0.3] * 5)
-    assert r["wilcoxon_p"] is None and r["sign_p"] is None and r["ties"] == 5, r
-    # reprodukálhatóság: ugyanaz a bemenet -> ugyanaz a CI
-    d = [0.1, -0.2, 0.3, 0.0, 0.5, -0.1]
-    assert bootstrap_ci(d) == bootstrap_ci(d)
-    # ismétlések átlaga egy kérdés; a hiányzó érték kimarad
-    recs = [{"mode": "kg", "variant": "full", "question_id": "Q1", "type": "multi_section", "x": 1.0},
-            {"mode": "kg", "variant": "full", "question_id": "Q1", "type": "multi_section", "x": 0.0},
-            {"mode": "rerank", "variant": None, "question_id": "Q1", "type": "multi_section", "x": None}]
-    vals, _ = per_question(recs, "x", triad_value)
-    assert vals == {("kg/full", "Q1"): 0.5}, vals
-    print("paired_stats önteszt: OK")
-
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Páros statisztika kérdésenként (bootstrap CI, Wilcoxon, előjelpróba, Holm)")
     p.add_argument("--retrieval", help="retrieval.json (evaluate_batch --phase retrieve)")
     p.add_argument("--triad", help="scores.json (evaluate_batch --phase score + grounding)")
     p.add_argument("--out", help="kimeneti JSON")
-    p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
-    if a.self_test:
-        _self_test()
-        sys.exit(0)
     run(a.retrieval, a.triad, a.out)

@@ -137,10 +137,5 @@ def run_gap_analysis(dry_run: bool = True):
             conn.close()
 
 if __name__ == "__main__":
-    # először mindig dry_run=True
-    #print("DRY RUN futtatás - csak megmutatja az eredményeket, nem menti el:")
-    #run_gap_analysis(dry_run=True)
-
-    # ez futtatható élesben, menti az eredményeket:
     print("ÉLES futtatás - változások mentése:")
     run_gap_analysis(dry_run=False)

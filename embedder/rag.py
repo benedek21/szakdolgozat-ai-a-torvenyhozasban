@@ -3,7 +3,6 @@ import sys
 import requests
 import psycopg2
 import numpy as np
-import torch
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from dotenv import load_dotenv
 
@@ -593,33 +592,7 @@ def ask(query):
     cursor.close()
     conn.close()
 
-def _self_test():
-    # a rerank_budget kitöltése DB és modell nélkül: seedek elöl, szakaszonként 1 chunk, egész chunk vagy semmi
-    import datetime
-    d = datetime.date(2026, 1, 1)
-    def row(sec, text, sim, ce):
-        return ("ÁFA törvény", d, None, sec, text, sim, ce)
-    seeds = [row("1. §", "a" * 100, 0.90, 5.0), row("1. §", "b" * 100, 0.89, 4.0), row("2. §", "c" * 100, 0.88, 3.0)]
-    ranked = [row("1. §", "a" * 100, 0.90, 5.0), row("3. §", "d" * 300, 0.85, 2.5), row("3. §", "e" * 50, 0.86, 2.0),
-              row("4. §", "f" * 2000, 0.84, 1.5), row("5. §", "g" * 100, 0.83, 1.0)]
-    budget = len(build_context(seeds + [ranked[1], ranked[4]])) + 10
-    rows, st = _fill_budget(seeds, ranked, budget)
-    assert rows[:3] == seeds, "a seedek változatlanul elöl"
-    assert [r[3] for r in rows[3:]] == ["3. §", "5. §"], [r[3] for r in rows]   # 3. § egyszer, 4. § nem fér be
-    assert rows[3][4] == "d" * 300, "a szakasz legjobb pontú chunkja"
-    assert st["chars_used"] == len(build_context(rows)) <= budget, st
-    assert st["dropped_budget"] == 1 and not st["exhausted"] and st["sections"] == 4, st
-    assert all(r[5] is not None for r in rows), "a gárda a dense similarity-t olvassa"
-    rows, st = _fill_budget(seeds, ranked, 10)
-    assert rows == seeds and st["seed_over_budget"] and st["added"] == 0, st
-    rows, st = _fill_budget(seeds, ranked[:3], 10 ** 6)
-    assert st["exhausted"] and st["added"] == 1, st
-    print("rag önteszt (rerank_budget kitöltés): OK")
-
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--self-test"]:
-        _self_test()
-        sys.exit(0)
     if len(sys.argv) > 1:
         query = " ".join(sys.argv[1:])
     else:

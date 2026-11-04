@@ -62,10 +62,7 @@ def run_embedding(dry_run: bool = True):
             batch = chunks[batch_start:batch_start + BATCH_SIZE]
             ids = [row[0] for row in batch]
 
-            # a BGE-M3-nak "passage: " prefixet kell adni az indexelendő szövegekhez
-            # lekérdezésnél "query: " prefixet kell használni
-            # texts = [f"passage: {row[1]} {row[2]}" for row in batch]
-            # e5-large:
+            # e5-large: indexeléskor "passage: ", lekérdezéskor "query: " előtag
             texts = [f"passage: {row[2]}" for row in batch]
 
             embeddings = model.encode(
@@ -108,10 +105,5 @@ def run_embedding(dry_run: bool = True):
             conn.close()
 
 if __name__ == "__main__":
-    # ELŐSZÖR mindig dry_run=True
-    # print("DRY RUN futtatás - csak az első batch, nem menti el:")
-    # run_embedding(dry_run=True)
-
-    # Ha megfelelőek az eredmények, kommenteld ki a fentit és futtasd ezt:
     print("ÉLES futtatás - vektorok mentése:")
     run_embedding(dry_run=False)

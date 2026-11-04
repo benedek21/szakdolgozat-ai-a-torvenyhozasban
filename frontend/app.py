@@ -5,7 +5,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'embedde
 
 import streamlit as st
 import datetime
-from rag import ask_structured, ask_structured_stream
+from rag import ask_structured_stream
 
 st.set_page_config(
     page_title="Jog(A)I",
