@@ -6,7 +6,7 @@ services:
     volumes:
       - E:/Ollama:/root/.ollama   # E:\Ollama megosztása a Dockerrel, duplikáció nélkül
     ports:
-      - "11434:11434"                 # csak kényelmi/diagnosztikai kitettség; a szolgáltatások a docker hálón érik el
+      - "127.0.0.1:11435:11434"       # csak helyi gépről, diagnosztikára (a 11434-et a natív Windows Ollama foglalja); a szolgáltatások a docker hálón érik el
     deploy:
       resources:
         reservations:
@@ -28,7 +28,7 @@ services:
       - ./database/schema.sql:/docker-entrypoint-initdb.d/init.sql
       - ./postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   scraper:
     build: ./scraper
@@ -70,7 +70,7 @@ services:
       - ./data:/app/data
       - ./scraper:/app/scraper
     ports:
-      - "8888:8888"
+      - "127.0.0.1:8888:8888"
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
     env_file: .env
@@ -86,7 +86,7 @@ services:
         PGADMIN_DEFAULT_EMAIL: admin@onlab.hu
         PGADMIN_DEFAULT_PASSWORD: admin
       ports:
-        - "5050:80"
+        - "127.0.0.1:5050:80"
       depends_on:
         - db
 
@@ -99,7 +99,7 @@ services:
       - ./embedder:/app/embedder:ro    # Beolvassa a rag.py-t és validator.py-t
       - ./model_cache:/root/.cache/huggingface
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       - HF_TOKEN=${HF_TOKEN}
