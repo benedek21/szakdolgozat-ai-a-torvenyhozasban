@@ -157,7 +157,7 @@ HTML = """
 <style>
   html, body { margin: 0; background: #0a0a0a; color: #d4d4d4; font-family: 'Montserrat', sans-serif; }
   * { border-radius: 0 !important; box-sizing: border-box; }
-  #wrap { height: 100vh; display: flex; flex-direction: column; gap: 10px; }
+  #wrap { height: __H__px; display: flex; flex-direction: column; gap: 10px; }
   #bar { display: flex; gap: 8px; align-items: center; }
   #bar input, #bar button { height: 38px; font: 500 0.82rem 'Montserrat', sans-serif; color: #d4d4d4;
     background: #141414; border: 1px solid #262626; padding: 0 0.9rem; transition: border-color 0.15s ease; }
@@ -172,7 +172,7 @@ HTML = """
   #legend .line { width: 14px; height: 2px; }
   #legend .sep { width: 1px; background: #262626; margin: 0 2px; }
   #main { flex: 1; min-height: 0; display: flex; border-top: 1px solid #1a1a1a; }
-  #net { flex: 1; min-width: 0; }
+  #net { flex: 1 1 0; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
   #info { flex: 0 0 300px; overflow-y: auto; padding: 14px 0 14px 18px; border-left: 1px solid #1a1a1a;
           font-size: 0.8rem; line-height: 1.6; }
   #info h3 { margin: 0 0 6px; font-size: 0.95rem; font-weight: 600; color: #f5f5f5; }
@@ -188,6 +188,7 @@ HTML = """
   div.vis-tooltip { background: #141414 !important; color: #d4d4d4 !important; border: 1px solid #262626 !important;
     font: 0.75rem 'Montserrat', sans-serif !important; white-space: pre-wrap !important; max-width: 360px; padding: 6px 8px !important; }
   @media (max-width: 760px) {
+    #status { display: none; } #legend { font-size: 0.66rem; gap: 2px 10px; } #bar button { padding: 0 0.6rem; }
     #main { flex-direction: column; } #info { flex: 0 0 240px; padding: 12px 0 0; border-left: none; border-top: 1px solid #1a1a1a; }
   }
 </style>
@@ -271,5 +272,5 @@ else {
 </script>
 """
 
-components.html(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")),
+components.html(HTML.replace("__H__", str(height - 10)).replace("__DATA__", json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")),
                 height=height)

@@ -1,9 +1,11 @@
 import json
+import os
 import re
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
+import psycopg2
 import streamlit as st
 
 st.set_page_config(page_title="Mérési eredmények · Jog(A)I", page_icon="§", layout="wide")
@@ -78,6 +80,20 @@ def explain(t):
 
 VERDICT_ICON = {"a KG jobban választ": "✅", "nem választható szét a méret-hatástól": "➖",
                 "a méret magyarázza, a rerank karakterenként jobb": "❌"}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def load_graph_series():
+    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    try:
+        return pd.read_sql("""
+            SELECT gm.snapshot_date AS datum, l.topic, gm.section_number, gm.in_degree, gm.out_degree, gm.pagerank,
+                   gm.component_id
+            FROM graph_metrics gm JOIN laws l ON l.id = gm.law_id
+            WHERE gm.snapshot_date IN (SELECT valid_from FROM law_versions)
+            ORDER BY 1, 2, 3;""", conn, parse_dates=["datum"])
+    finally:
+        conn.close()
 
 
 @st.cache_data
@@ -247,3 +263,60 @@ with st.expander("Páros tesztek (feltáró és triád)"):
                  "wilcoxon_p", "wilcoxon_p_holm_table", "wins", "losses", "ties"]]
         st.dataframe(pt.style.format(precision=3, na_rep="–"), use_container_width=True, hide_index=True,
                      column_config={c: st.column_config.Column(help=h) for c, h in PAIRED_HELP.items()})
+
+st.subheader("A hivatkozási gráf időben")
+gm = load_graph_series()
+if gm.empty:
+    st.info("A graph_metrics táblában nincs verziódátumhoz tartozó pillanatkép.")
+else:
+    gm["szakasz"] = gm["topic"].map({"AFA": "ÁFA"}).fillna(gm["topic"]) + " " + gm["section_number"]
+    g = gm.assign(izolalt=(gm["in_degree"] + gm["out_degree"] == 0)).groupby("datum").agg(
+        csucs=("szakasz", "size"), el=("in_degree", "sum"), komp=("component_id", "nunique"), izol=("izolalt", "sum"))
+    g["suruseg"] = g["el"] / (g["csucs"] * (g["csucs"] - 1))
+    top = gm.sort_values(["datum", "pagerank", "szakasz"], ascending=[True, False, True]).groupby("datum").head(3)
+    g["top3"] = top.groupby("datum")["szakasz"].agg(", ".join)
+    first, last = g.iloc[0], g.iloc[-1]
+    st.markdown(re.sub(r"(\d)\.(\d)", r"\1,\2",
+        f"A hivatkozási gráf minden verzióváltás napjára külön pillanatkép ({len(g)} dátum, "
+        f"{g.index[0]:%Y. %m. %d.} – {g.index[-1]:%Y. %m. %d.}). Csomópont az adott napon hatályos szakasz, él az adott "
+        f"napon érvényes belső vagy ÁFA–SZJA hivatkozás. A gráf {first['csucs']} → {last['csucs']} szakaszra és "
+        f"{first['el']} → {last['el']} élre nőtt, a sűrűség közben {first['suruseg']:.5f} → {last['suruseg']:.5f}: "
+        "a törvények gyorsabban bővülnek, mint ahogy a szakaszok egymásra hivatkoznak."))
+    metric_names = {"csucs": "Csomópontok (szakasz)", "el": "Élek (hivatkozás)", "komp": "Gyengén összefüggő komponensek",
+                    "izol": "Izolált szakaszok", "suruseg": "Sűrűség"}
+    cols = st.columns(3)
+    for i, (m, name) in enumerate(metric_names.items()):
+        cols[i % 3].altair_chart(alt.Chart(g[m].rename("ertek").reset_index()).mark_line(
+            color="#3987e5", strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
+            x=alt.X("datum:T", title=None, axis=alt.Axis(format="%Y")),
+            y=alt.Y("ertek:Q", title=None, scale=alt.Scale(zero=False)),
+            tooltip=[alt.Tooltip("datum:T", title="dátum", format="%Y-%m-%d"),
+                     alt.Tooltip("ertek:Q", title=name, format=",.5~f")])
+            .properties(title=name, height=170), use_container_width=True)
+    st.caption("Minden kis ábra saját függőleges skálát használ (nem nulláról indul): a változás iránya összevethető, "
+               "a nagysága a tengelyről olvasandó.")
+
+    leaders = top["szakasz"].value_counts()
+    pick = st.multiselect("Szakaszok PageRankje (legfeljebb 3)", sorted(gm["szakasz"].unique()),
+                          default=list(leaders.index[:3]), max_selections=3)
+    if pick:
+        pr = gm[gm["szakasz"].isin(pick)]
+        st.altair_chart(alt.Chart(pr).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
+            x=alt.X("datum:T", title=None, axis=alt.Axis(format="%Y")),
+            y=alt.Y("pagerank:Q", title="PageRank"),
+            color=alt.Color("szakasz:N", sort=pick, title=None, legend=alt.Legend(orient="bottom"),
+                            scale=alt.Scale(domain=pick, range=["#3987e5", "#d95926", "#199e70"][:len(pick)])),
+            tooltip=[alt.Tooltip("datum:T", title="dátum", format="%Y-%m-%d"), "szakasz:N",
+                     alt.Tooltip("pagerank:Q", format=".5f"), alt.Tooltip("in_degree:Q", title="bejövő"),
+                     alt.Tooltip("out_degree:Q", title="kimenő")]).properties(height=280), use_container_width=True)
+        st.caption("Alapértelmezés: a verziódátumok top-3 PageRank-listáján leggyakrabban szereplő szakaszok. A PageRank "
+                   "összege minden pillanatképen 1, így a gráf növekedésével az egyes értékek természetesen csökkennek; "
+                   "a szakaszok egymáshoz mért sorrendje a beszédes.")
+
+    with st.expander("Idősor táblázatban"):
+        st.dataframe(g.reset_index().rename(columns={"datum": "Dátum", "csucs": "Csomópont", "el": "Él",
+                                                     "komp": "Komponens", "izol": "Izolált", "suruseg": "Sűrűség",
+                                                     "top3": "Top-3 PageRank"}),
+                     use_container_width=True, hide_index=True,
+                     column_config={"Dátum": st.column_config.DateColumn(format="YYYY-MM-DD"),
+                                    "Sűrűség": st.column_config.NumberColumn(format="%.5f")})
