@@ -211,6 +211,7 @@ max_neighbours=GRAPH_MAX_NEIGHBOURS, maps=maps)
 
     rows, bstats = graph_rag.fetch_neighbour_texts(cursor, neighbours, target_date=target_date, char_budget=max(0, CONTEXT_CHAR_BUDGET - seed_chars))
     gstats.update(bstats)
+    gstats["nodes"], gstats["edges"] = graph_rag.subgraph(seed_nodes, rows, gstats.get("edges", []), maps)
     gstats.update({"used": bool(rows), "fallback_rerank": not rows})
     return seeds + rows, gstats
 

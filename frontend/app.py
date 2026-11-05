@@ -1,5 +1,6 @@
 import sys
 import os
+import html
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'embedder')))
 
@@ -227,6 +228,13 @@ st.markdown("""
         font-family: 'JetBrains Mono', monospace;
         font-weight: 600;
     }
+    .source-card .source-graph {
+        color: #10B981;
+        border: 1px solid #10B981;
+        padding: 0 0.35rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
     .source-card .source-text {
         color: #737373;
         font-size: 0.8rem;
@@ -330,7 +338,6 @@ with st.sidebar:
         )
         st.info(f"Keresés: {search_date} állapot szerint")
         if selected_search_mode == "kg":
-            # a kg mód a dátumig kész legutóbbi KG-futást használja (kg_search.latest_run), különben rerank
             st.caption("Tudásgráf-mód: ha a dátumig nincs kész KG-futás, a keresés rerankra vált vissza.")
 
     st.divider()
@@ -352,7 +359,6 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-# None: a kérdésből ismeri fel; "": nincs szűrő (mindkét törvény)
 LAW_FILTERS = {"Automatikus": None, "Csak ÁFA": "AFA", "Csak SZJA": "SZJA", "Mindkettő": ""}
 
 TRIAD_METRICS = [
@@ -362,28 +368,72 @@ TRIAD_METRICS = [
 ]
 
 
-def render_source_card(src: dict, show_text: bool = False):
-    score_html = ""
-    if src.get("similarity") is not None:
-        score_html = f'<span class="source-score">{src["similarity"]:.3f}</span>'
+def _source_text(chunk_text: str, limit: int = 400) -> str:
+    lines = [ln.strip() for ln in chunk_text.splitlines() if ln.strip()]
+    header = lines[0] if lines and " | " in lines[0] else None
+    text = " ".join(ln for ln in lines if ln != header)
+    return text[:limit] + "…" if len(text) > limit else text
 
+
+def render_source_card(src: dict, show_text: bool = False):
+    esc = html.escape
+    if src.get("similarity") is None:
+        score_html = '<span class="source-score source-graph" title="A tudás-/hivatkozási gráfból behúzott szakasz">gráf</span>'
+    else:
+        score_html = f'<span class="source-score" title="Keresési találat, koszinusz-hasonlóság">{src["similarity"]:.3f}</span>'
     text_html = ""
     if show_text and src.get("chunk_text"):
-        text = src["chunk_text"]
-        if len(text) > 400:
-            text = text[:400] + "…"
-        text_html = f'<div class="source-text">{text}</div>'
+        text_html = f'<div class="source-text">{esc(_source_text(src["chunk_text"]))}</div>'
+    st.markdown(
+        '<div class="source-card">'
+        '<div style="display:flex; justify-content:space-between; align-items:baseline;">'
+        f'<span class="source-title">{esc(str(src["law_name"]))} {esc(str(src["paragraph"]))}</span>{score_html}</div>'
+        f'<div class="source-meta">{esc(str(src["valid_from"]))} – {esc(str(src["valid_to"]))}</div>'
+        f'{text_html}</div>',
+        unsafe_allow_html=True)
 
-    st.markdown(f"""
-    <div class="source-card">
-        <div style="display:flex; justify-content:space-between; align-items:baseline;">
-            <span class="source-title">{src['law_name']} {src['paragraph']}</span>
-            {score_html}
-        </div>
-        <div class="source-meta">{src['valid_from']} – {src['valid_to']}</div>
-        {text_html}
-    </div>
-    """, unsafe_allow_html=True)
+
+NODE_STYLE = {"seed": ('box', '#1e3a5f', '#3B82F6'), "graph": ('box', '#064e3b', '#10B981'),
+              "concept": ('ellipse', '#451a03', '#F59E0B')}
+LAW_LABEL = {"AFA": "ÁFA", "SZJA": "SZJA"}
+
+
+def _dot(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def shown_edges(g: dict) -> list:
+    about = {(e["src"], e["dst"]) for e in g["edges"] if e["type"] == "ABOUT"}
+    return [e for e in g["edges"] if not (e["type"] == "MENTIONS" and (e["src"], e["dst"]) in about)]
+
+def subgraph_dot(g: dict) -> str:
+    out = ['digraph G {', 'rankdir=LR; bgcolor="transparent"; nodesep=0.25; ranksep=0.6;',
+           'node [style="filled,rounded" fontname="Helvetica" fontsize=10 fontcolor="#e5e5e5" penwidth=1.2];',
+           'edge [fontname="Helvetica" fontsize=8 fontcolor="#737373" color="#525252" arrowsize=0.6];']
+    for n in g["nodes"]:
+        shape, fill, line = NODE_STYLE.get(n["role"], NODE_STYLE["graph"])
+        label = n["label"]
+        for code, name in LAW_LABEL.items():
+            if label.startswith(code + " "):
+                label = name + label[len(code):]
+        label = label if len(label) <= 32 else label[:30] + "…"
+        tip = n.get("why") or {"seed": "keresési találat", "concept": "illesztett fogalom"}.get(n["role"], "gráfból")
+        out.append(f'{_dot(n["key"])} [label={_dot(label)} shape={shape} fillcolor="{fill}" color="{line}" '
+                   f'tooltip={_dot(tip)}];')
+    for e in shown_edges(g):
+        style = 'style=dashed color="#404040"' if e["type"] == "MENTIONS" else ""
+        label = "" if e["type"] in ("CITES", "MENTIONS") else f'label={_dot(e["type"])}'
+        out.append(f'{_dot(e["src"])} -> {_dot(e["dst"])} [{label} {style}];')
+    out.append("}")
+    return "\n".join(out)
+
+
+def render_subgraph(g: dict):
+    if not g or not g.get("nodes") or not g.get("edges"):
+        return
+    with st.expander(f"Részgráf ({len(g['nodes'])} csomópont, {len(shown_edges(g))} él)", expanded=False):
+        st.caption("Kék: keresési találat (seed) · zöld: gráfból behúzott szakasz · narancs: illesztett fogalom. "
+                   "Folytonos nyíl: hivatkozás (CITES) vagy típusos kapcsolat, szaggatott: említés.")
+        st.graphviz_chart(subgraph_dot(g), use_container_width=True)
 
 
 def render_triad(triad: dict):
@@ -430,6 +480,7 @@ def render_extras(msg: dict):
         with st.expander("Hivatkozott jogszabályok", expanded=False):
             for src in msg["sources"]:
                 render_source_card(src, show_text=show_sources_text)
+    render_subgraph((msg.get("stats") or {}).get("graph"))
     if show_triad and msg.get("triad"):
         render_triad(msg["triad"])
     if show_stats and msg.get("stats"):

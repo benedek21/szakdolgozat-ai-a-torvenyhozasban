@@ -9,6 +9,19 @@ def _law_maps(cursor):
         "name_to_id": {n: i for i, _, n in rows},
     }
 
+def section_key(node, maps):
+    return f"section:{maps['id_to_topic'].get(node[0])}:{node[1]}"
+
+def subgraph(seed_nodes, rows, edges, maps):
+    nodes, seen = [], set()
+    for role, items in (("seed", seed_nodes), ("graph", [(maps["name_to_id"].get(r[0]), r[3]) for r in rows])):
+        for node in items:
+            key = section_key(node, maps)
+            if node[0] is not None and key not in seen:
+                seen.add(key)
+                nodes.append({"key": key, "label": f"{maps['id_to_topic'].get(node[0])} {node[1]}", "role": role})
+    return nodes, [e for e in edges if e["src"] in seen and e["dst"] in seen]
+
 def resolve_seed_nodes(cursor, seed_rows, maps=None):
     if maps is None:
         maps = _law_maps(cursor)
@@ -37,14 +50,14 @@ def _in_degree_map(cursor, target_date):
     return {(lid, sec): n for lid, sec, n in cursor.fetchall() if lid is not None}
 
 def _one_hop(cursor, frontier_by_law, target_date, maps):
-    found = {}
+    found, links = {}, set()
     edges = 0
     for law_id, sections in sorted(frontier_by_law.items()):
         secs = tuple(sorted(sections))
         topic = maps["id_to_topic"].get(law_id)
 
         cursor.execute(f"""
-            SELECT sr.dst_law_topic, sr.dst_section_number
+            SELECT sr.src_section_number, sr.dst_law_topic, sr.dst_section_number
             FROM section_references sr
             WHERE sr.law_id = %(law)s
               AND sr.ref_type IN ('internal', 'cross_law')
@@ -52,14 +65,15 @@ def _one_hop(cursor, frontier_by_law, target_date, maps):
               AND {_validity()}
         """, {"law": law_id, "secs": secs, "d": target_date})
 
-        for dst_topic, dst in cursor.fetchall():
+        for src, dst_topic, dst in cursor.fetchall():
             edges += 1
             dst_law = maps["topic_to_id"].get(dst_topic, law_id) if dst_topic else law_id
             node = (dst_law, dst)
             found[node] = found.get(node, 0) + 1
+            links.add(((law_id, src), node))
 
         cursor.execute(f"""
-            SELECT sr.law_id, sr.src_section_number
+            SELECT sr.law_id, sr.src_section_number, sr.dst_section_number
             FROM section_references sr
             WHERE sr.ref_type IN ('internal', 'cross_law')
               AND sr.dst_section_number IN %(secs)s
@@ -68,12 +82,13 @@ def _one_hop(cursor, frontier_by_law, target_date, maps):
               AND {_validity()}
         """, {"law": law_id, "topic": topic, "secs": secs, "d": target_date})
 
-        for src_law, src in cursor.fetchall():
+        for src_law, src, dst in cursor.fetchall():
             edges += 1
             node = (src_law, src)
             found[node] = found.get(node, 0) + 1
+            links.add((node, (law_id, dst)))
 
-    return found, edges
+    return found, edges, links
 
 def expand_neighbours(cursor, seeds, target_date=None, hops=1, max_neighbours=8, maps=None):
     if target_date is None:
@@ -90,14 +105,16 @@ def expand_neighbours(cursor, seeds, target_date=None, hops=1, max_neighbours=8,
     candidates = {}
     frontier = set(seeds)
     edges_all = 0
+    links = set()
 
     for hop in range(1, max(1, hops) + 1):
         frontier_by_law = {}
         for law_id, sec in frontier:
             frontier_by_law.setdefault(law_id, set()).add(sec)
 
-        found, edges = _one_hop(cursor, frontier_by_law, target_date, maps)
+        found, edges, hop_links = _one_hop(cursor, frontier_by_law, target_date, maps)
         edges_all += edges
+        links |= hop_links
 
         new = set()
         for node, relation in found.items():
@@ -132,7 +149,10 @@ def expand_neighbours(cursor, seeds, target_date=None, hops=1, max_neighbours=8,
         score = pagerank.get(node, 0.0) if ranking == "pagerank" else in_degree.get(node, 0)
         neighbours.append((node[0], node[1], hop, score, ranking))
 
+    keep = seed_set | set(order)
     stats = {
+        "edges": [{"src": section_key(a, maps), "dst": section_key(b, maps), "type": "CITES"}
+                  for a, b in sorted(links) if a != b and a in keep and b in keep],
         "seed_count": len(seeds),
         "edges_scanned": edges_all,
         "neighbours_found": len(candidates),

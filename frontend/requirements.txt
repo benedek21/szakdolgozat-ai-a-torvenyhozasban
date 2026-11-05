@@ -5,6 +5,7 @@ sentence-transformers
 transformers
 torch
 python-dotenv
-numpy
+numpy<2
+pyarrow<18
 pgvector
 snowballstemmer

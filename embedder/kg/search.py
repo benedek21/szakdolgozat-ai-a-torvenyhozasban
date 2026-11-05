@@ -476,6 +476,20 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         for r in group:
             r["status"] = "kept" if ok else ("budget" if key in versions else "dangling")
 
+    why = {s: "; ".join(w[:3]) for s, _, w in candidates}
+    sub = {}
+    for role, keys in (("seed", seed_keys), ("graph", [f"section:{idx.topic_of_name.get(r[0])}:{r[3]}" for r in rows]),
+                       ("concept", concept_keys)):
+        for k in keys:
+            if k in idx.nodes and k not in sub:
+                n = idx.nodes[k]
+                sub[k] = {"key": k, "role": role, "why": why.get(k, ""),
+                          "label": n["label"] if n["type"] == "concept" else f"{lx.key_topic(k)} {n['section_number']}"}
+    sub_edges = {(e["src"], e["dst"], e["type"]) for k in sub for e in idx.out[k]
+                 if e["dst"] in sub and e["src"] != e["dst"]
+                 and not (is_concept_edge(e, idx.nodes) and e["type"] not in types)}
+    stats.update(nodes=list(sub.values()),
+                 edges=[{"src": a, "dst": b, "type": t} for a, b, t in sorted(sub_edges)])
     stats.update(used=bool(rows), fallback_rerank=not rows, neighbours_kept=kept,
                  definitions=n_defs, facts=n_facts, relations=n_rels, aux_rows=n_defs + n_facts,
                  chars_used=used, dangling=dangling,

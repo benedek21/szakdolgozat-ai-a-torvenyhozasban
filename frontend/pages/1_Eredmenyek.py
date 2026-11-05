@@ -1,0 +1,249 @@
+import json
+import re
+from pathlib import Path
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+st.set_page_config(page_title="Mérési eredmények · Jog(A)I", page_icon="§", layout="wide")
+
+REPORT = Path("/app/embedder/eval_out_ctxv1/report.json")
+MODES = {"rerank": "Rerank (alap)", "rerank_matched/kg": "Rerank, KG-méretű kontextus",
+         "graphrag": "GraphRAG (hivatkozási gráf)", "kg/full": "Tudásgráf (kg)"}
+TYPES = {"ÖSSZES": "Összes kérdés", "multi_section": "Több szakaszos kérdések", "single_section": "Egy szakaszos kérdések"}
+RETRIEVAL_COLS = {"recall@5": "Recall@5", "recall@ctx": "Recall@ctx", "ndcg@10": "nDCG@10", "mrr": "MRR",
+                  "context_chars": "Kontextus (kar.)", "relevant_per_1k": "Releváns / 1000 kar."}
+TRIAD_COLS = {"context_relevance": "Context Rel.", "groundedness": "Groundedness", "answer_relevance": "Answer Rel."}
+COL_HELP = {
+    "_index": "A visszakeresési stratégia. A „KG-méretű kontextus” a rerank, kérdésenként akkora karakterkeretig "
+              "feltöltve, amekkorát a tudásgráf-mód használt (méretkontroll).",
+    "n": "A rekordok száma: kérdések × ismétlések. A visszakeresés determinisztikus, az ismétlés a generálást méri.",
+    "Recall@5": "A releváns szakaszok hányad része van az első 5 találat között. A seed-keresés minőségét mutatja: "
+                "magasabb érték = a lényeg már az első helyeken ott van.",
+    "Recall@ctx": "A releváns szakaszok hányad része került be a teljes kontextusba (a gráfból behúzottakkal együtt). "
+                  "Ez dönti el, hogy a generátor egyáltalán láthatta-e a választ; a gráfos módok ezen javíthatnak.",
+    "nDCG@10": "Rangsorérzékeny pontosság az első 10 helyen (1 = ideális sorrend). Ha a recall azonos, ez mutatja meg, "
+               "melyik mód teszi előrébb a releváns szakaszokat.",
+    "MRR": "Az első releváns találat helyezésének reciproka, átlagolva (1 = mindig az első helyen). A gráfos módok "
+           "ugyanazokat a seedeket használják, ezért itt alig térnek el a reranktől.",
+    "Kontextus (kar.)": "A generátornak átadott szöveg átlagos hossza karakterben. Több kontextus több esélyt ad a "
+                        "releváns szakaszra, de hígít és lassít; ezért kell a méretkontroll.",
+    "Releváns / 1000 kar.": "Hatékonyság: hány releváns szakasz jut 1000 karakter kontextusra. Magasabb = tömörebb, "
+                            "kevesebb zaj; a nagy kontextusú módok itt jellemzően rosszabbak.",
+    "Context Rel.": "LLM-bíró (qwen2.5:7b) pontja 0–1: mennyire releváns a kontextus a kérdéshez. Alacsony érték "
+                    "zajos, a kérdéstől elkalandozó kontextusra utal.",
+    "Groundedness": "NLI-modell (mDeBERTa) pontja 0–1: a válasz állításainak mekkora része következik a kontextusból. "
+                    "Alacsony érték = a válasz a forrásokon kívüli állításokat tartalmaz (hallucináció kockázata).",
+    "Answer Rel.": "LLM-bíró pontja 0–1: mennyire válaszol a generált szöveg a feltett kérdésre. A helyességet nem "
+                   "méri, csak a kérdéshez illeszkedést.",
+}
+PAIRED_HELP = {
+    "a": "Az összehasonlított mód (A).", "b": "Az alapmód, amihez A-t mérjük (B).",
+    "role": "fő: az előre rögzített fő állítás tesztje; feltáró: kiegészítő összevetés; méretkontroll: triád a "
+            "KG-méretű rerankkel szemben.",
+    "metric": "A vizsgált metrika.", "n": "A párosított kérdések száma.",
+    "mean_a": "A átlaga.", "mean_b": "B átlaga.",
+    "mean_diff": "Kérdésenkénti A − B különbségek átlaga. Pozitív = A jobb.",
+    "ci_low": "A különbség 95%-os bootstrap konfidencia-intervallumának alsó határa. Ha > 0, A megbízhatóan jobb.",
+    "ci_high": "A 95%-os CI felső határa. Ha < 0, B megbízhatóan jobb; ha a CI átfedi a nullát, nincs kimutatható különbség.",
+    "wilcoxon_p": "Wilcoxon előjeles rangpróba p-értéke (kétoldalú). Kicsi p = a különbség nem a véletlen műve.",
+    "wilcoxon_p_holm_table": "Holm-korrigált p a kérdéstípuson belüli összes összevetésre (többszörös tesztelés "
+                             "miatt); ezt kell 0,05-höz mérni.",
+    "wins": "Hány kérdésnél volt A jobb.", "losses": "Hány kérdésnél volt B jobb.", "ties": "Döntetlen kérdések.",
+}
+METRIC_TEXT = {
+    "recall@ctx": ("Recall@ctx", "Azonos karakterkeretben a KG több releváns szakaszt hoz-e be a kontextusba?"),
+    "ndcg@10": ("nDCG@10", "A KG előrébb sorolja-e a releváns szakaszokat (rangsor-minőség az első 10 helyen)?"),
+}
+
+
+def explain(t):
+    name = METRIC_TEXT.get(t["metric"], (t["metric"],))[0]
+    d, lo, hi, p = t["mean_diff"], t["ci_low"], t["ci_high"], t["wilcoxon_p_holm_primary"]
+    size = f"{abs(d) * 100:.1f} százalékponttal" if t["metric"].startswith("recall") else f"{abs(d):.3f} ponttal"
+    out = (f"Átlagosan {size} {'magasabb' if d > 0 else 'alacsonyabb'} a KG {name}-értéke. "
+           f"{t['n']} kérdésből {t['wins']} kérdésnél a KG volt jobb, {t['losses']} kérdésnél a rerank, "
+           f"{t['ties']} kérdésnél egyforma. ")
+    if lo > 0:
+        out += (f"A konfidencia-intervallum teljes egészében nulla fölött van, és a korrigált p = {p:.3f} < 0,05: "
+                "az előny nem a véletlen műve.")
+    elif hi < 0:
+        out += "A konfidencia-intervallum teljesen nulla alatt van: az azonos méretű rerank megbízhatóan jobb."
+    else:
+        out += (f"A konfidencia-intervallum ({lo:+.3f} … {hi:+.3f}) a nullát is tartalmazza, a korrigált p = {p:.3f}: "
+                "a valódi különbség lehet nulla is, ezért ebből nem állítható, hogy a KG jobb.")
+    return re.sub(r"(\d)\.(\d)", r"\1,\2", out)
+
+
+VERDICT_ICON = {"a KG jobban választ": "✅", "nem választható szét a méret-hatástól": "➖",
+                "a méret magyarázza, a rerank karakterenként jobb": "❌"}
+
+
+@st.cache_data
+def load_report(mtime):
+    return json.loads(REPORT.read_text(encoding="utf-8"))
+
+
+if not REPORT.exists():
+    st.error(f"Nem található a mérési riport: {REPORT}")
+    st.stop()
+
+report = load_report(REPORT.stat().st_mtime)
+meta, summary, paired = report["meta"], report["summary"], report["paired"]
+
+st.title("Mérési eredmények")
+reps = meta.get("repeats") or 1
+
+c1, c2 = st.columns([1, 3])
+qtype = c1.selectbox("Kérdéstípus", list(TYPES), format_func=TYPES.get)
+
+
+def row(mode, qtype):
+    s = summary.get(f"{qtype}|{mode}")
+    if not s:
+        return None
+    r, t = s["retrieval"], s.get("triad") or {}
+    out = {"Mód": MODES[mode], "n": s["n"]}
+    out.update({lbl: r.get(k) for k, lbl in RETRIEVAL_COLS.items()})
+    out.update({lbl: t.get(k) for k, lbl in TRIAD_COLS.items()})
+    return out
+
+
+df = pd.DataFrame([x for m in MODES if (x := row(m, qtype))]).set_index("Mód")
+scores = [c for c in df.columns if c not in ("n", "Kontextus (kar.)")]
+
+st.subheader("Módok összehasonlítása")
+st.dataframe(df.style.format({**{c: "{:.3f}" for c in scores}, "Kontextus (kar.)": "{:,.0f}"}, na_rep="–")
+             .highlight_max(subset=scores, props="background-color:#1e3a5f"), use_container_width=True,
+             column_config={c: st.column_config.Column(help=h) for c, h in COL_HELP.items()})
+st.caption("Az oszlopfejlécre állva rövid magyarázat jelenik meg. A legjobb érték oszloponként kiemelve.")
+long = df[[RETRIEVAL_COLS["recall@ctx"], RETRIEVAL_COLS["ndcg@10"], *TRIAD_COLS.values()]].reset_index().melt(
+    "Mód", var_name="Metrika", value_name="Érték")
+st.altair_chart(alt.Chart(long).mark_bar().encode(
+    x=alt.X("Metrika:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
+    xOffset=alt.XOffset("Mód:N", sort=list(MODES.values())),
+    y=alt.Y("Érték:Q", scale=alt.Scale(domain=[0, 1])),
+    color=alt.Color("Mód:N", sort=list(MODES.values()), legend=alt.Legend(orient="bottom", title=None, labelLimit=320),
+                    scale=alt.Scale(range=["#737373", "#a3a3a3", "#3B82F6", "#10B981"])),
+    tooltip=["Mód", "Metrika", alt.Tooltip("Érték:Q", format=".3f")]).properties(height=300),
+    use_container_width=True)
+
+st.subheader("Mit hozott a gráf?")
+cols = st.columns(2)
+for col, mode in zip(cols, ("graphrag", "kg/full")):
+    s = summary.get(f"{qtype}|{mode}")
+    if not s:
+        continue
+    r = s["retrieval"]
+    pulled_rel, pulled_noise = r.get("graph_pulled_relevant_total", 0), r.get("graph_pulled_noise_total", 0)
+    total = pulled_rel + pulled_noise
+    with col:
+        st.markdown(f"**{MODES[mode]}**")
+        a, b, c = st.columns(3)
+        a.metric("Segített", f"{r.get('graph_helped_ratio', 0):.0%}",
+                 help=f"A rekordok ennyi részében hozott a gráf olyan releváns szakaszt, amit a seedek nem "
+                      f"({r.get('graph_helped_count')}/{s['n']}).")
+        b.metric("Behúzott releváns", f"{pulled_rel / reps:g}",
+                 help="A gráfból behúzott releváns szakaszok száma a teljes kérdéskészleten (egy ismétlésre).")
+        c.metric("Behúzott zaj", f"{pulled_noise / reps:g}",
+                 help="A gráfból behúzott, nem releváns szakaszok száma a teljes kérdéskészleten (egy ismétlésre).")
+        if total:
+            st.progress(pulled_rel / total, text=f"Behúzott szakaszok pontossága: {pulled_rel / total:.0%}")
+
+dec = paired.get("retrieval", {}).get("decision")
+st.subheader("A fő állítás döntése")
+if dec:
+    st.markdown(
+        f"**Állítás:** a tudásgráf jobb szakaszokat választ, mint az azonos méretű rerank-kontextus "
+        f"({TYPES.get(dec['type'], dec['type'])}, `{dec['pair']}`).\n\n"
+        "A gráfos módok több szöveget adnak a generátornak, ezért több releváns szakaszt akkor is behozhatnak, ha a gráf "
+        "maga nem segít. A tisztességes összevetés ezért nem a sima rerank, hanem az a rerank, amelyet kérdésenként "
+        "pontosan akkora karakterkeretig töltünk fel, amekkorát a tudásgráf használt. A teszt a több szakaszos "
+        "kérdéseken fut, mert csak ott van mit a gráfnak hozzátennie: az egy szakaszos kérdéseket a keresés "
+        "egyedül is megoldja. Két előre rögzített metrikát nézünk: **behoz-e több releváns szakaszt** (recall@ctx), "
+        "és **jobb sorrendbe teszi-e őket** (nDCG@10).")
+    won = [t["metric"] for t in dec["tests"] if t["verdict"] == "a KG jobban választ"]
+    lost = [t["metric"] for t in dec["tests"] if t["metric"] not in won]
+    if not lost:
+        summary_text = ("A tudásgráf azonos kontextusméret mellett több releváns szakaszt hoz be, és jobb sorrendben: "
+                        "az előny a gráf szerkezetéből jön, nem a nagyobb kontextusból.")
+    elif not won:
+        summary_text = ("Egyik metrikán sem mutatható ki előny: a gráfos mód javulása a sima rerankhez képest a nagyobb "
+                        "kontextusnak tudható be.")
+    elif won == ["ndcg@10"]:
+        summary_text = ("Azonos keretben a tudásgráf nagyjából ugyanannyi releváns szakaszt hoz be, mint a rerank, de "
+                        "jobb helyre sorolja őket. A recall-előny a sima rerankhez képest tehát főleg a nagyobb "
+                        "kontextusból jön, a gráf saját hozzájárulása a jobb rangsor.")
+    else:
+        summary_text = (f"A tudásgráf {', '.join(won)} szerint kimutathatóan jobb, {', '.join(lost)} szerint viszont nem "
+                        "különböztethető meg az azonos méretű reranktől.")
+    ok = dec["overall"].startswith("teljesül")
+    (st.success if ok else st.warning if dec["overall"].startswith("részleges") else st.error)(
+        f"**Eredmény: {dec['overall']}.** {summary_text}")
+
+    ci = pd.DataFrame(dec["tests"]).assign(label=lambda d: d["metric"].map(lambda m: METRIC_TEXT.get(m, (m,))[0]))
+    base = alt.Chart(ci).encode(y=alt.Y("label:N", title=None, axis=alt.Axis(labelFontSize=12)))
+    st.altair_chart((alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color="#737373", strokeDash=[4, 4]).encode(x="x:Q")
+                     + base.mark_rule(strokeWidth=4).encode(
+                         x=alt.X("ci_low:Q", title="KG − rerank különbség (pont: átlag, vonal: 95% CI)"), x2="ci_high:Q",
+                         color=alt.Color("verdict:N", legend=None, scale=alt.Scale(
+                             domain=list(VERDICT_ICON), range=["#10B981", "#a3a3a3", "#ef4444"])))
+                     + base.mark_point(filled=True, size=110, color="#e5e5e5").encode(
+                         x="mean_diff:Q", tooltip=[alt.Tooltip("label:N", title="metrika"),
+                                                   alt.Tooltip("mean_diff:Q", format="+.3f", title="átlagos különbség"),
+                                                   alt.Tooltip("ci_low:Q", format="+.3f", title="CI alsó"),
+                                                   alt.Tooltip("ci_high:Q", format="+.3f", title="CI felső"),
+                                                   alt.Tooltip("verdict:N", title="ítélet")]))
+                    .properties(height=140), use_container_width=True)
+    st.caption("Hogyan olvasd: a pont a kérdésenkénti különbségek átlaga, a vonal a 95%-os konfidencia-intervallum, a "
+               "szaggatott vonal a nulla (nincs különbség). Ha a vonal teljesen a nullától jobbra van (zöld), a KG "
+               "megbízhatóan jobb; ha átlépi a nullát (szürke), a különbség a mintából nem igazolható.")
+
+    cols = st.columns(len(dec["tests"]))
+    for col, t in zip(cols, dec["tests"]):
+        name, meaning = METRIC_TEXT.get(t["metric"], (t["metric"], ""))
+        with col:
+            st.markdown(f"**{name}** {VERDICT_ICON.get(t['verdict'], '⚠️')}")
+            st.caption(meaning)
+            st.metric("Átlagos különbség (KG − rerank)", f"{t['mean_diff']:+.3f}",
+                      help=f"A {t['n']} kérdés mindegyikén kiszámoljuk a KG és az azonos méretű rerank értékének különbségét, "
+                           "és ezeket átlagoljuk. Pozitív = a KG jobb.")
+            st.markdown(explain(t))
+            st.markdown(
+                f"- **95% bootstrap CI:** [{t['ci_low']:+.3f}, {t['ci_high']:+.3f}] "
+                "— ebben a sávban van nagy valószínűséggel a valódi különbség\n"
+                f"- **Wilcoxon p** = {t['wilcoxon_p']:.4f}, **Holm-korrigálva** {t['wilcoxon_p_holm_primary']:.4f} "
+                "— 0,05 alatt a különbség nem a véletlen műve\n"
+                f"- **előjelpróba p** = {t['sign_p']:.4f} — csak azt nézi, ki nyer többször\n"
+                f"- **KG jobb / rosszabb / döntetlen:** {t['wins']} / {t['losses']} / {t['ties']} (n = {t['n']})\n"
+                f"- **Ítélet:** {t['verdict']}")
+    st.caption("Döntési szabály (a mérés előtt rögzítve): a KG akkor választ jobban, ha a CI alsó határa > 0 és a "
+               "Holm-korrigált Wilcoxon p < 0,05; ha a CI átfedi a nullát, a különbség nem választható el a "
+               "kontextusméret hatásától.")
+    with st.expander("A statisztikai fogalmak röviden"):
+        st.markdown(
+            "- **Páros összehasonlítás:** ugyanazokat a kérdéseket futtatjuk mindkét móddal, és kérdésenként vesszük a "
+            "különbséget. Így a kérdések nehézsége kiesik, csak a módok közti eltérés marad.\n"
+            "- **Bootstrap konfidencia-intervallum (CI):** a kérdésekből 10 000-szer visszatevéssel újramintázunk, "
+            "és mindegyik mintán kiszámoljuk az átlagos különbséget. A középső 95% adja a sávot. Ha a sáv nem "
+            "tartalmazza a nullát, a különbség iránya biztos.\n"
+            "- **Wilcoxon előjeles rangpróba:** megnézi, hogy a pozitív különbségek (a nagyságukat is figyelembe véve) "
+            "túlsúlyban vannak-e. A p-érték annak esélye, hogy ekkora eltérés pusztán véletlenül adódjon.\n"
+            "- **Holm-korrekció:** két tesztet futtatunk egyszerre, ezért nagyobb az esély egy véletlen „találatra”. "
+            "A Holm-módszer ezt a p-értékek szigorításával ellensúlyozza; a döntéshez a korrigált p számít.\n"
+            "- **Előjelpróba:** csak azt számolja, hányszor nyert a KG és hányszor a rerank, a különbség nagyságát nem. "
+            "Kiegészítő ellenőrzés.\n"
+            "- **Döntetlen:** a két mód ugyanazt az értéket adta. Sok döntetlen azt jelzi, hogy a kérdések nagy "
+            "részénél a gráf nem változtatott az eredményen; a tesztek csak a maradékból dolgoznak.")
+else:
+    st.info("A riportban nincs döntési blokk.")
+
+with st.expander("Páros tesztek (feltáró és triád)"):
+    rows = paired.get("retrieval", {}).get("rows", []) + paired.get("triad", {}).get("rows", [])
+    pt = pd.DataFrame([r for r in rows if r["type"] == qtype])
+    if not pt.empty:
+        pt = pt[["a", "b", "role", "metric", "n", "mean_a", "mean_b", "mean_diff", "ci_low", "ci_high",
+                 "wilcoxon_p", "wilcoxon_p_holm_table", "wins", "losses", "ties"]]
+        st.dataframe(pt.style.format(precision=3, na_rep="–"), use_container_width=True, hide_index=True,
+                     column_config={c: st.column_config.Column(help=h) for c, h in PAIRED_HELP.items()})
