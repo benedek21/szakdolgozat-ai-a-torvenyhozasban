@@ -198,7 +198,7 @@ docker compose run --rm scraper python graph_analysis.py
 **Hierarchikus chunkolási stratégia** — a szöveg logikai struktúráját követi a jogi szövegek sajátosságaihoz igazodva:
 1. Bekezdés szinten vág (`(1)`, `(2)` számozás alapján)
 2. Bekezdésen belül alpont szinten vág (`a)`, `b)` jelölések alapján), a szülő bekezdés kontextusát minden alponthoz örökítve
-3. Ha egy egység még így is meghaladja az 1600 karaktert, mondathatáron vágja tovább átfedéssel
+3. Ha egy egység még így is meghaladja az 1600 karaktert, mondathatáron vágja tovább átfedéssel; az ennél hosszabb mondatot pontosvesszőnél, vesszőnél, végső esetben szóközön darabolja. Így egy chunk sem lépi át az e5 512 tokenes bemenetét (a leghosszabb 439 token)
 
 Alapmódban csak a jelenleg hatályos szakaszokat (`valid_from <= ma` és `valid_to >= ma`) tölti be; a meglévő chunkot felülírja, az embeddingjét törli. Az `--all-versions` mód minden feldolgozott verzió szakaszait chunkolja (historikus keresés); a már chunkolt szakasz-verzióhoz nem nyúl (`ON CONFLICT DO NOTHING`), így a meglévő embeddingek megmaradnak. Hogy egy chunk melyik dátumon kereshető, azt a `rag.py` a verzió hatályából (`valid_from`, `valid_to`) dönti el. Az eredmény a `document_chunks` táblába kerül metaadatokkal együtt; a `--dry-run` csak kiírja.
 
@@ -396,7 +396,7 @@ A 2026 novemberi állapot (a 2026-11-01-i hatályállapotra):
 | `section_changes` | 11 823 |
 | `section_references` | 1 108 (ma hatályos); `--all-versions` után 20 572 (48 verzió) |
 | `graph_metrics` | 622 |
-| `document_chunks` (mind vektorizálva) | 6 068 (ma hatályos); `--all-versions` után 121 996, 10 155 különböző szöveg |
+| `document_chunks` (mind vektorizálva) | 6 075 (ma hatályos); `--all-versions` után 122 119, 10 150 különböző szöveg |
 | `kg/build.py --dry-run`: csomópontok | 622 szakasz, 433 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
 | `kg/build.py --dry-run`: főbb élek | 3 202 `MENTIONS`, 992 `CITES`, 693 `ABOUT`, 301 `DEFINES` |
 
