@@ -274,9 +274,6 @@ def write_scores_csv(scored):
 def run_grounding():
     device = validator.nli_device()
     banner(f"3. kör — Groundedness ({validator.GROUNDEDNESS_METHOD}, {device})")
-    if device != "cuda" and validator.NLI_DEVICE != "cpu":
-        print("Hiba: nincs GPU. CPU-n egy gráfos rekord percekig tart; NLI_DEVICE=cpu-val kényszeríthető.")
-        sys.exit(1)
     gen = {marker(r): r for r in read_json(GEN_FILE)["records"]}
     data = read_json(SCORE_JSON)
     meta = {**(data.get("meta") or {}), "groundedness_method": validator.GROUNDEDNESS_METHOD,

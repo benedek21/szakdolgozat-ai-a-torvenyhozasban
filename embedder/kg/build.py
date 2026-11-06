@@ -28,10 +28,8 @@ VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"
 
 
 def load_verified(path=VERIFIED_PATTERNS_FILE):
-    """{(típus, forrás, cél, idézet): "minta#sorszám"}; hiányzó fájl esetén üres (nincs ellenőrzött él)."""
+    """{(típus, forrás, cél, idézet): "minta#sorszám"}"""
     import csv
-    if not os.path.exists(path):
-        return {}
     with open(path, encoding="utf-8") as fh:
         return {(r["type"], r["src"], r["dst"], r["evidence"]): r["verified_by"]
                 for r in csv.DictReader(fh, delimiter="\t")}
@@ -362,12 +360,6 @@ class KGBuilder:
             "cooccurrence": self.cooc_report,
         }
 
-def ensure_schema(cur):
-    cur.execute("SELECT to_regclass('public.kg_runs'), to_regclass('public.kg_nodes'), to_regclass('public.kg_edges');")
-    if None in cur.fetchone():
-        print("Hiba: a kg_* táblák hiányoznak")
-        sys.exit(1)
-
 def embedding_model():
     import rag
     return rag.EMBEDDING_MODEL
@@ -515,9 +507,6 @@ def main():
     citations = load_citations_db(cur, snapshot)
 
     print(f"Hatályállapot: {snapshot} | szakasz: {len(sections)} | hivatkozási él: {len(citations)}")
-    if not sections:
-        print("Hiba: nincs hatályos szakasz a megadott dátumra.")
-        sys.exit(1)
 
     builder = KGBuilder().build(sections, citations)
     _print_report(builder)
@@ -526,7 +515,6 @@ def main():
         print("\n--dry-run: nem írt az adatbázisba.")
         return
 
-    ensure_schema(cur)             
     cur.close()
     embeddings = {} if args.no_embed else embed_concepts(builder)
     params = {"snapshot_date": str(snapshot), "builder_version": BUILDER_VERSION,

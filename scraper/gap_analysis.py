@@ -35,9 +35,6 @@ def run_gap_analysis(dry_run: bool = True):
                 ORDER BY valid_from;
             """, (law_id,))
             versions = cursor.fetchall()
-            if len(versions) < 2:
-                print(f"  Kevesebb mint 2 feldolgozott verzió, kihagyva.")
-                continue
 
             law_stats = {status: 0 for status, _ in STATUS_LABELS}
             law_changes = []

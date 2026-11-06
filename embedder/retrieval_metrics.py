@@ -135,10 +135,4 @@ def summarize(metrics_list, k_values=K_VALUES):
 def load_questions(path=QUESTIONS_FILE):
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    questions = data["questions"]
-    for q in questions:
-        if q["type"] not in data["meta"]["type_values"]:
-            raise ValueError(f"{q['id']}: ismeretlen tipus: {q['type']}")
-        if not q["relevant_sections"]:
-            raise ValueError(f"{q['id']}: nincs relevans szakasz")
-    return data["meta"], questions
+    return data["meta"], data["questions"]

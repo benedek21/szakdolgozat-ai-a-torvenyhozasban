@@ -171,8 +171,7 @@ def extract_all_references(all_versions=False, dry_run=False):
         print(f"  cross_law (kereszt-tv.):    {type_stats.get('cross_law', 0)}")
         print(f"  external (külső jogszab.):  {type_stats.get('external', 0)}")
         print(f"Szakaszok hivatkozás nélkül:  {no_ref_sections}")
-        if len(sections):
-            print(f"Átlag él / szakasz:           {total_edges / len(sections):.2f}")
+        print(f"Átlag él / szakasz:           {total_edges / len(sections):.2f}")
 
         if sample:
             print(f"\nMinta élek (első {len(sample)}):")

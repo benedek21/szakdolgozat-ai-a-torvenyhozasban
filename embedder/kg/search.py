@@ -260,8 +260,6 @@ def resolve_run(cursor, run_id=None):
     else:
         cursor.execute("SELECT id, snapshot_date FROM kg_runs WHERE id = %s;", (run_id,))
         run = cursor.fetchone()
-    if not run:
-        raise SystemExit("Hiba: nincs kész KG-futás. Előbb: kg/build.py")
     return run
 
 def load_index(cursor, run_id, snapshot_date=None):
