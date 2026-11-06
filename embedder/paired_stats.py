@@ -1,4 +1,4 @@
-# Páros statisztika kérdésenkénte).
+# Páros statisztika kérdésenként
 # A ismétlések átlaga egy kérdésnek számít; a különbség mindig A − B.
 #
 #  docker compose run --rm embedder python /app/paired_stats.py --retrieval /app/eval_out_p0_retrieve/retrieval.json \
