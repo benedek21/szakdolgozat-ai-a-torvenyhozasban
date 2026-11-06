@@ -22,7 +22,7 @@ def run_embedding(dry_run: bool = True):
     # csak azokat a chunkokat dolgozza fel, amelyekhez még nincs vektor
     # újrafuttatás esetén csak az új chunkokat vektorizálja
     # args:
-    # dry_run: ha True, csak az első batch-et dolgozza fel és megmutatja az eredményt, nem menti el
+    # dry_run: ha True, csak az első batch-et dolgozza fel és megmutatja az eredményt
 
     device = get_device()
 
@@ -62,7 +62,6 @@ def run_embedding(dry_run: bool = True):
             return
 
         if dry_run:
-            # dry run módban csak az első batch-et dolgozza fel
             chunks = chunks[:BATCH_SIZE]
             print(f"Teszt mód: csak az első {len(chunks)} chunk feldolgozása.")
 
@@ -71,7 +70,6 @@ def run_embedding(dry_run: bool = True):
             batch = chunks[batch_start:batch_start + BATCH_SIZE]
             ids = [row[1] for row in batch]
 
-            # e5-large: indexeléskor "passage: ", lekérdezéskor "query: " előtag
             texts = [f"passage: {row[0]}" for row in batch]
 
             embeddings = model.encode(

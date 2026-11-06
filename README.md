@@ -19,7 +19,7 @@ A rendszer mikroszolgáltatás-alapú, konténerizált környezetben működik:
 * **Feldolgozó egység:** Python 3 alapú szkriptek
 * **Embedding modell:** `intfloat/multilingual-e5-large` (1024 dimenzió, GPU-n fut)
 * **LLM (lokálisan, Ollama):** `gemma3:4b` a válaszgeneráláshoz és a KG-kapcsolatokhoz, `qwen2.5:7b` a RAG-triád bírájaként
-* **Reranker:** `cross-encoder/ms-marco-MiniLM-L-6-v2`
+* **Reranker:** `BAAI/bge-reranker-v2-m3` (többnyelvű cross-encoder, CPU-n, bemenet max. 1024 token); a korábbi `cross-encoder/ms-marco-MiniLM-L-6-v2` abláció (`RERANK_MODEL` környezeti változó)
 * **NLI modell:** `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` - Groundedness méréséhez, lokálisan futtatva
 * **Adatforrás:** Nemzeti Jogszabálytár (njt.hu) — ÁFA és SZJA törvények 2010–2027 közötti PDF verziói (48 verzió: 22 ÁFA + 26 SZJA), az njt.hu **új exportformátumában** (oldalankénti lábjegyzet-apparátus, tipográfiailag kódolt jogszabály-hierarchia)
 
@@ -40,7 +40,7 @@ A repó gyökerében kell egy `.env` fájl ezekkel a kulcsokkal: `POSTGRES_USER`
 
 ### Ollama (Docker-konténerként fut, külön telepítés nem kell)
 
-Az Ollama a `docker-compose.yml`-ben önálló szolgáltatásként (`ollama`) fut, GPU-val. A modelleket az `E:/Ollama` mappában tárolja, ennek léteznie kell. A többi konténer a Docker belső hálóján, az `ollama:11434` címen éri el; a hostra kitett `11434`-es port csak diagnosztikára való.
+Az Ollama a `docker-compose.yml`-ben önálló szolgáltatásként (`ollama`) fut, GPU-val. A modelleket az `E:/Ollama` mappában tárolja, ennek léteznie kell. A többi konténer a Docker belső hálóján, az `ollama:11434` címen éri el; a hostra kitett port (`127.0.0.1:11435`) csak diagnosztikára való. Biztonsági okból minden kitett port csak a `127.0.0.1` címen figyel, így a szolgáltatások kívülről nem érhetők el.
 
 ```bash
 docker compose up -d db ollama
@@ -132,7 +132,7 @@ A sor típusát az **első látható span** fontja és a sor legnagyobb betűmé
 1. **Oldalankénti lábjegyzet-apparátus:** a jegyzetek 9,0 pt-osak, a fejléc/oldalszám 7,7 pt, a törzs 10,2–10,3 pt — a 10 pt alatti sorok egyszerűen kimaradnak. (A korábbi, végblokkos horgonyra épülő `strip_footnote_apparatus` az új formátumon használhatatlan volt: a nyitóformula az **1. oldal láblécében** illeszkedik, így a törvény 0,2%-át hagyta volna meg.)
 2. **Beragadt lábjegyzetszámok:** a felső indexű span-ok (`flags & 1`) nem kerülnek a szövegbe, tehát nincs több `(3)552 A viszonteladó` típusú szennyezés.
 3. **Hamis szakaszok:** a valódi szakasz-fejléc **bold**, a sor elejére csúszott § *hivatkozás* nem — így a korábbi `253/I. §` típusú hamis szakasz nem keletkezhet.
-4. **Jogszabályi hierarchia:** ugyanabban a bejárásban kinyeri a `part` / `chapter` / `chapter_title` / `section_title` értékeket.
+4. **Jogszabályi hierarchia:** ugyanabban a bejárásban kinyeri a `part` / `chapter` / `chapter_title` / `section_title` értékeket. A többsoros szakaszcím sorait összefűzi: folytatósor a kisbetűvel kezdődő, illetve a szimpla sorközzel következő címsor; a nagybetűs, dupla sorközű címsor új, alárendelt alcím (pl. „Teljesítés helye termék értékesítése esetében” / „Általános szabály”), ilyenkor az alsó a § címe.
 
 **Mellékletek:** az első `N. számú melléklet a(z) … törvényhez` fejlécnél a feldolgozás megáll — a mellékletek **szándékosan nem kerülnek az adatbázisba**. A `törvényhez` szó kötelező elem a mintában, különben a törzsszöveg hivatkozásai (`"az 1. számú mellékletben meghatározottak"`) is illeszkednének, és a feldolgozás már a 2. oldalon leállna.
 
@@ -222,7 +222,29 @@ Az IVFFlat index az üres táblán jön létre, ezért az első vektorizálás u
 docker exec szakdoga_db psql -U onlab_user -d jogszabaly_db -c "REINDEX INDEX idx_document_chunks_embedding;"
 ```
 
-**Gyorsabb út:** a `database/parquet_manager.py import` egy korábbi `data/snapshots/*.parquet` fájlból visszatölti a törvényeket, verziókat, szakaszokat és chunkokat, újravektorizálás nélkül. A `gap_analysis.py`, a `reference_extractor.py` és a `graph_analysis.py` ekkor is kell.
+**Gyorsabb út:** egy korábbi `pg_dump` mentésből a teljes adatbázis, a KG-futásokkal együtt, néhány perc alatt visszaállítható (lásd [Mentés és export](#mentés-és-export)).
+
+### Mentés és export
+
+Az adatbázis a `data/afa` és `data/szja` PDF-jeiből a fenti sorral bármikor újraépíthető. A mentés ezért két célt szolgál: gyors visszaállítást, és egy mérésekhez tartozó állapot rögzítését (a `kg_run_id`-k újraépítéskor újraszámozódnak).
+
+**Mentés és visszaállítás: `pg_dump`.** Mindent pontosan megőriz (séma, kényszerek, azonosítók, vektorok, KG). A fájl a gitignore-olt `data/snapshots/` mappába kerül.
+
+```bash
+docker exec szakdoga_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/db.dump'
+docker cp szakdoga_db:/tmp/db.dump data/snapshots/db_full_<dátum>.dump
+
+# visszaállítás (a meglévő táblákat felülírja)
+docker cp data/snapshots/db_full_<dátum>.dump szakdoga_db:/tmp/db.dump
+docker exec szakdoga_db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/db.dump'
+```
+
+**Elemzés és archiválás: Parquet.** A `database/parquet_manager.py` minden táblát minden oszloppal külön Parquet-fájlba ment (`data/snapshots/parquet_<időbélyeg>/`), pandasból, DuckDB-ből közvetlenül olvasható. A vektor helyén `embedding_id` áll, maga a vektor értékenként egyszer, `float32[1024]`-ként a `<tábla>_embeddings.parquet` fájlban; a `jsonb` oszlopok JSON-szövegként. A `manifest.json` rögzíti a sorszámokat, az sha256-ot és a git commitot. Visszatölteni nem tud, arra a `pg_dump` való. Lokálisan fut, a `.env`-ből olvassa az elérést.
+
+```bash
+python database/parquet_manager.py export
+python database/parquet_manager.py info --db    # sha256- és sorszám-ellenőrzés az élő adatbázissal
+```
 
 ---
 
@@ -375,8 +397,8 @@ A 2026 novemberi állapot (a 2026-11-01-i hatályállapotra):
 | `section_references` | 1 108 (ma hatályos); `--all-versions` után 20 572 (48 verzió) |
 | `graph_metrics` | 622 |
 | `document_chunks` (mind vektorizálva) | 6 068 (ma hatályos); `--all-versions` után 121 996, 10 155 különböző szöveg |
-| `kg/build.py --dry-run`: csomópontok | 622 szakasz, 429 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
-| `kg/build.py --dry-run`: főbb élek | 3 239 `MENTIONS`, 992 `CITES`, 688 `ABOUT`, 301 `DEFINES` |
+| `kg/build.py --dry-run`: csomópontok | 622 szakasz, 433 fogalom, 75 összeg, 41 fejezet, 38 külső jogszabály, 7 rész, 2 törvény |
+| `kg/build.py --dry-run`: főbb élek | 3 202 `MENTIONS`, 992 `CITES`, 693 `ABOUT`, 301 `DEFINES` |
 
 Ha a ma hatályos `document_chunks` 2 313, a `graph_metrics` 164, az azt jelenti, hogy kiesett az ÁFA. Tipikus ok egy `pending` vagy 0 szakaszos verzió a `data/afa` mappában: ezt választja a hatályossági szűrő, ha ez a legfrissebb a mai napra. A `parser.py` a szöveg nélküli (például nyomtatott vagy szkennelt) PDF-et kihagyja, és az ilyen fájl `pending` marad.
 

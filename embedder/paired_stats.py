@@ -171,10 +171,7 @@ def run(retrieval_path=None, triad_path=None, out_path=None):
             data = json.load(fh)
         rows = pair_table(data["records"], TRIAD_PAIRS, TRIAD_METRICS, triad_value)
         out["triad"] = {"source": triad_path, "groundedness_method": data["meta"].get("groundedness_method"),
-                        "judge_model": data["meta"].get("judge_model"), "rows": rows,
-                        "context_source": data["meta"].get("context_source"),
-                        "caveat": None if data["meta"].get("context_source") else
-                        "a bíró és az NLI a deduplikált rekord-context-et kapta, nem a generátor kontextusát"}
+                        "judge_model": data["meta"].get("judge_model"), "rows": rows}
         print_table(rows, f"Páros statisztika, triád ({triad_path})")
     if out_path:
         with open(out_path, "w", encoding="utf-8") as fh:

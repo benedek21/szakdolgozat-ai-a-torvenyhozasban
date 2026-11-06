@@ -31,8 +31,6 @@ MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
 
 TRIAD_KEYS = ["context_relevance", "groundedness", "answer_relevance"]
 
-CONTEXT_SOURCE = "generator-v1"
-
 def set_out_dir(path):
     global OUT_DIR, GEN_FILE, SCORE_JSON, SCORE_CSV, REPORT_JSON, RETRIEVE_FILE, RETRIEVE_REPORT_JSON
     OUT_DIR = path
@@ -104,6 +102,8 @@ def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)
         "modes": sorted(set(modes) | {r["mode"] for r in records}),
         "kg_variants": sorted(used("kg") - {None}),
         "match_to": sorted(used("rerank_matched")),
+        "rerank_model": rag.RERANK_MODEL,
+        "rerank_max_length": rag.RERANK_MAX_LENGTH,
         "rerank_budget_candidates": rag.RERANK_BUDGET_CANDIDATES,
         "context_char_budget": rag.CONTEXT_CHAR_BUDGET,
         "repeats": repeats,
@@ -148,13 +148,20 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
 
     path = GEN_FILE if generate else RETRIEVE_FILE
     done, records = load_records(path, "generate" if generate else "retrieve")
+    # más rerankerrel készült rekordok mellé nem folytatunk (a rerank_model nélküli régi kimenet az alapmodellé)
+    if records:
+        old = read_json(path).get("meta", {})
+        prev = (old.get("rerank_model", rag.LEGACY_RERANK_MODEL), old.get("rerank_max_length"))
+        if prev != (rag.RERANK_MODEL, rag.RERANK_MAX_LENGTH):
+            print(f"Hiba: a {path} rekordjai más rerankerrel készültek ({prev[0]}); új --out-dir kell.")
+            sys.exit(1)
     if generate:
         if any("context_sha1" not in r for r in records):
-            print(f"Hiba: a {GEN_FILE} {CONTEXT_SOURCE} előtti rekordokat tartalmaz; új --out-dir kell.")
+            print(f"Hiba: a {GEN_FILE} régi rekordokat tartalmaz")
             sys.exit(1)
         rag.LLM_MODEL = GENERATOR_MODEL
         budget_from = (budget_from or RETRIEVE_FILE) if "rerank_matched" in modes else None
-        meta = {"generator_model": GENERATOR_MODEL, "context_source": CONTEXT_SOURCE}
+        meta = {"generator_model": GENERATOR_MODEL}
     else:
         meta = {"phase": "retrieve"}
     meta.update(base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions))
@@ -330,8 +337,6 @@ def run_report(source=None, report_path=None, with_triad=True):
 
     scored = read_json(SCORE_JSON).get("records", []) if with_triad and os.path.exists(SCORE_JSON) else []
     triad_lookup = {marker(s): s for s in scored}
-    if scored:
-        print(f"Triád-context: {(gen_data.get('meta') or {}).get('context_source') or 'deduplikált forráslista (generator-v1 előtti, a triád torz)'}")
 
     print()
     banner("Determinizmus-ellenőrzés")
@@ -453,7 +458,7 @@ if __name__ == "__main__":
     parser.add_argument("--phase", choices=["retrieve", "generate", "score", "grounding", "report", "all"], default="all")
     parser.add_argument("--modes", nargs="+", choices=list(SEARCH_MODES + CONTROL_MODES), default=list(SEARCH_MODES))
     parser.add_argument("--kg-variant", nargs="+", choices=list(KG_VARIANTS), default=["full"],
-                        help="a kg mód ablációs változatai (melyik fogalom–fogalom réteg él)")
+                        help="a kg mód ablációs változatai (fogalom–fogalom rétegek, vektoros illesztés, CITES; kg/search.py)")
     parser.add_argument("--match-to", nargs="+", choices=list(MATCH_REFS), default=["kg", "graphrag"],
                         help="a rerank_matched referenciái: kérdésenként ezek kontextushosszára illeszt")
     parser.add_argument("--budget-from", default=None,

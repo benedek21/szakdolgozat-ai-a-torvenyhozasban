@@ -1,20 +1,14 @@
-# Mintaalapú, determinisztikus fogalom–fogalom kapcsolatok a tudásgráfhoz (LLM nélkül).
+# Mintaalapú fogalom–fogalom kapcsolatok a tudásgráfhoz
 # A jogszabályszöveg formulás: a mondatszerkezet adja a kapcsolat típusát és irányát.
-# A minta szövegtartományokat (szerepeket) jelöl ki, a fogalmat a meglévő ConceptMatcher csak a
-# tartományon belül keresi. Ha egy szerepben 0 vagy több egymással versengő fogalom van, nincs él:
-# kis lefedettség, nagy pontosság. Új csomópont nem keletkezik.
+# A minta szövegtartományokat jelöl ki, a fogalmat a meglévő ConceptMatcher csak a tartományon belül keresi. 
 #
 # Minták és irányok:
-#   exempts        "X mentes az Y alól" / "Mentes az Y alól X"   → X —EXEMPTS→ Y        (X mentes Y alól)
-#   subtype        "X Y-nak minősül" / "Y-nak minősül X"          → X —SUBTYPE_OF→ Y
-#   not_subtype    "X nem minősül Y-nak" / "nem minősül Y-nak X"  → Y —EXCLUDES→ X
-#   except         "Y, kivéve X"                                  → Y —EXCLUDES→ X
+#   exempts        "X mentes az Y alól" / "Mentes az Y alól X"   → X -EXEMPTS-> Y 
+#   subtype        "X Y-nak minősül" / "Y-nak minősül X"          → X -SUBTYPE_OF> Y
+#   not_subtype    "X nem minősül Y-nak" / "nem minősül Y-nak X"  → Y -EXCLUDES-> X
+#   except         "Y, kivéve X"                                  → Y -EXCLUDES-> X
 # Az EXCLUDES iránya egységes: a forrás a tágabb kör, a cél nem tartozik alá.
-# Fej-szabály: a szerepbe csak a szerep főnévi szerkezetének feje kerülhet; ha a fogalom után a
-# tartományban további szerkezeti tag áll ("a befektetési arany értékesítése", "Közösségen belüli
-# fuvarozás"), a fogalom csak jelző, nincs él (not_head).
-# A gráfba csak a vak mintán egyenként R-t kapott élek kerülnek (kg/patterns_verified.tsv),
-# a többi jelölt csak a build riportjában látszik.
+# Fej-szabály: a szerepbe csak a szerep főnévi szerkezetének feje kerülhet
 
 import re
 
@@ -22,23 +16,20 @@ from kg import lexicon as lx
 
 PATTERN_VERSION = "kgpat-v2"
 
-# a típusos fogalom–fogalom élek típusai; a felhasználási pontok (kg.search, kg.analysis) erre szűrnek,
-# nem a method-ra
+# a típusos fogalom–fogalom élek típusai
 RELATION_EDGE_TYPES = frozenset({"EXEMPTS", "SUBTYPE_OF", "EXCLUDES"})
 
-MAX_ROLE_TOKENS = 12             # ennél hosszabb szereptartomány nem lesz él (a fogalom nem a fej)
-EVIDENCE_CHARS = 320             # idézethossz; a kg.build és a kg.cooccur is ezt használja
+MAX_ROLE_TOKENS = 12             # ennél hosszabb szereptartomány nem lesz él
+EVIDENCE_CHARS = 320             # idézethossz
 
 _NEG = {"nem", "sem"}
 _DATIVE_RE = re.compile(r"(?:nak|nek)$")
-# a fogalom utáni szó, amely a főnévi szerkezetet lezárja (mellérendelés, új tagmondat, határozó);
-# minden más szó ("értékesítése", "belüli", "részére") azt jelzi, hogy a fogalom nem a fej
+# a fogalom utáni szó, amely a főnévi szerkezetet lezárja
+# minden más szó azt jelzi, hogy a fogalom nem a fej
 _HEAD_CLOSERS = {"és", "vagy", "illetve", "ill", "valamint", "továbbá", "sem", "is", "pedig", "egyaránt",
                  "abban", "akkor", "ha", "amennyiben", "feltéve", "kivéve", "azzal",
                  "aki", "akinek", "akik", "ami", "amit", "amely", "amelyet", "amelynek", "amelyek", "amelyre"}
 
-
-# ---------------------------------------------------------------- tagolás
 
 _PARA_RE = re.compile(r"(?:^|(?<=[.;:]\s))\(\d+[a-z]?\)\s(?!bekezdés)")
 _SENT_RE = re.compile(r"\.\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ])")
@@ -63,7 +54,7 @@ def _paren_ranges(text):
             if depth == 0:
                 out.append((start, i + 1))
     if depth:
-        out.append((start, len(text)))       # lezáratlan zárójel: a végéig maszk
+        out.append((start, len(text)))       # lezáratlan zárójel a végéig maszk
     return out
 
 def _inside(pos, ranges):
@@ -80,7 +71,6 @@ def _paragraphs(text):
     return out
 
 def sentences(text):
-    """Mondatbontás jogi rövidítésekkel: "85. §", "XIII. Fejezet", "153/C.", "Vám tv." nem mondatvég."""
     parens = _paren_ranges(text)
     out, start = [], 0
     for m in _SENT_RE.finditer(text):
@@ -96,7 +86,6 @@ def sentences(text):
     return [s.strip() for s in out if s.strip()]
 
 def _list_items(text, parent=None):
-    # parent=None: a), b), c) …; parent="a": aa), ab) …; csak folytonos, legalább kételemű sorozat
     masked = _paren_ranges(text)
     items, expected = [], "a" if parent is None else parent + "a"
     for m in _ITEM_RE.finditer(text):
@@ -113,11 +102,6 @@ def _unit(sent, para, letters, lead, body):
             "junction": len(lead) + 1 if lead else 0}
 
 def split_units(text):
-    """Szakaszszöveg → elemzési egységek szövegsorrendben.
-
-    A felsorolásos mondatnál ("Mentes az adó alól: a) …; b) …") a bevezető mondatrész (lead)
-    minden pontra öröklődik; az egység szövege lead + pont, a junction a pont kezdete.
-    """
     units, sent = [], 0
     for para, ptext in _paragraphs(text or ""):
         for s in sentences(ptext):
@@ -141,12 +125,7 @@ def split_units(text):
             sent += 1
     return units
 
-
-# ---------------------------------------------------------- szereptartományok
-
 def _mask(text, junction):
-    # zárójeles és "– … –" betoldás: a benne álló fogalom egyik szerephez sem tartozik;
-    # a pár nélküli gondolatjel tagmondathatár
     parens = _paren_ranges(text)
     ranges, loose = list(parens), []
     segs = [(0, junction - 1), (junction, len(text))] if junction else [(0, len(text))]
@@ -162,14 +141,12 @@ def _skip_colon(text, pos):
     m = _COLON_RE.match(text, pos)
     return m.end() if m else pos
 
-
 class _Unit:
     def __init__(self, u, matcher):
         self.u = u
         t = self.text = u["text"]
         self.junction = u["junction"]
         self.masked, loose = _mask(t, self.junction)
-        # a lead záró kettőspontja a felsorolást vezeti be, nem tagmondathatár
         lead = t[:self.junction - 1].rstrip() if self.junction else ""
         colon = len(lead) - 1 if lead.endswith(":") else None
         self.bounds = sorted([(m.start(), m.end()) for m in _BOUND_RE.finditer(t)
@@ -197,8 +174,6 @@ class _Unit:
         return prev[-1][2].casefold() if prev else ""
 
     def role(self, ranges):
-        # pontosan egy fogalom a tartomány(ok)ban; a beágyazott találat ("postai szolgáltatás" az
-        # "egyetemes postai szolgáltatás"-ban) nem versenyez
         toks = [t for lo, hi in ranges for t in self.tokens_in(lo, hi)]
         if not toks:
             return None, "empty_span"
@@ -216,12 +191,10 @@ class _Unit:
         return (keys[0], min(m[0] for m in top), max(m[1] for m in top)), None
 
     def is_head(self, end, hi):
-        # a fogalom a szerep főnévi szerkezetének feje: utána a tartományban nincs további szerkezeti tag
         nxt = [t for t in self.toks if t[0] >= end and t[1] <= hi][:1]
         return not nxt or nxt[0][2].casefold() in _HEAD_CLOSERS
 
     def ending_at(self, pos, lo):
-        # a pos előtti utolsó szóval végződő leghosszabb fogalom ("az adó alapja", "Y-nak minősül")
         prev = [t for t in self.toks if t[1] <= pos and t[0] >= lo]
         if not prev:
             return None, "empty_span"
@@ -231,7 +204,6 @@ class _Unit:
             return None, "no_concept"
         return (ms[0][2], ms[0][0], ms[0][1]), None
 
-    # --- minták: (status, role, type, src, dst, pattern, lo, hi)
     def _out(self, pattern, etype, src, dst, t0, t1):
         if src[0] == dst[0]:
             return ("same_concept", None, etype, None, None, pattern, t0, t1)
@@ -282,8 +254,7 @@ class _Unit:
         etype, pattern = ("EXCLUDES", "not_subtype") if neg else ("SUBTYPE_OF", "subtype")
         if not y:
             return self._rej(why, "dst", etype, pattern, t0, t1)
-        # a tagadás csak közvetlenül az ige vagy Y előtt egyértelmű; máshol ("nem pénzben megszerzett
-        # bevételnek minősül") megfordíthatná a típust
+        # a tagadás csak közvetlenül az ige vagy Y előtt egyértelmű, máshol megfordíthatná a típust
         if not neg and any(t[2].casefold() in _NEG for t in self.tokens_in(cs, ce)):
             return self._rej("negation_unclear", None, etype, pattern, t0, t1)
         x, why = self.role(x_ranges)
@@ -304,7 +275,6 @@ class _Unit:
         return self._out("except", "EXCLUDES", y, x, t0, t1)
 
 
-# minta-család → (metódus, trigger); a qualifies a tagadástól függően subtype / not_subtype
 PATTERNS = (
     ("exempts", re.compile(r"\b[Mm]entes(?:ek)?\s+(?:az?\s+)?(?P<y>[^,;:()–]{1,60}?)\s+alól\b")),
     ("qualifies", re.compile(r"\b[Mm]inősül(?:nek)?\b")),
@@ -328,12 +298,6 @@ def _window(text, lo, hi, limit):
 
 
 def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
-    """Egy szakasz szövegéből a mintaalapú kapcsolatok és az eldobott jelöltek, szövegsorrendben.
-
-    Vissza: események listája, mindegyik {"pattern", "type", "status", "role", "src", "dst",
-    "sent", "path", "evidence"}; status = "ok" vagy az eldobás oka.
-    Az "ok" események (sent, type, src, dst) szerint egyediek.
-    """
     events, seen_trig, seen_rel = [], set(), set()
     for u in split_units(text):
         unit = _Unit(u, matcher)
@@ -342,8 +306,6 @@ def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
                 t0, t1 = m.span()
                 if unit.is_masked(t0, t1):
                     continue
-                # a bevezető mondatrész mintája pontonként ismétlődik; csak akkor számít újra,
-                # ha a szerepe a pontba is átnyúlik (a szöveg a tagmondat végéig eltér)
                 ce = unit.right_end(_skip_colon(unit.text, t1))
                 tk = (u["sent"], method, t0, unit.text[:max(ce, t1)])
                 if tk in seen_trig:
@@ -362,11 +324,6 @@ def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
 
 
 def summarize(events):
-    """Mintánként: illeszkedő mondatok, "ok" jelöltek, egyedi élek, eldobott jelöltek okonként.
-
-    events: az extract() eseményei "topic" és "section_number" kulccsal kiegészítve.
-    Egyedi él = (src, dst, type, forrásszakasz), ahogy a kg.build az élt kulcsolja.
-    """
     out = {}
     for ev in events:
         p = out.setdefault(ev["pattern"], {"type": ev["type"], "sentences": set(), "ok": 0,

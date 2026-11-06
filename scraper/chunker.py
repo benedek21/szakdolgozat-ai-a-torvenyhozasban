@@ -5,7 +5,6 @@ from main import session, VERSION_DATES, CURRENT_FILTER
 # az EDA notebook alapján meghatározott chunk méret
 CHUNK_SIZE_LIMIT = 1600
 
-
 def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
     # 1. Bekezdések (pl. "(1)", "(2)") azonosítása és vágása a jogi struktúra szerint
     paragraphs = re.split(r'(?=\(\d+\)\s)', text)
@@ -31,14 +30,43 @@ def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
 
     return chunks
 
+# a korlátnál hosszabb mondat vágáspontjai, ebben a sorrendben (felsorolás, tagmondat, vagy szó)
+_LONG_SEPARATORS = ("; ", ", ", " ")
+
+def _split_long(text, limit, seps=_LONG_SEPARATORS):
+    if len(text) <= limit:
+        return [text]
+    if not seps:
+        return [text[i:i + limit] for i in range(0, len(text), limit)]
+    sep, rest = seps[0], seps[1:]
+    parts = text.split(sep)
+    out, cur = [], ""
+    for i, part in enumerate(parts):
+        piece = part + (sep.rstrip() if i < len(parts) - 1 else "")
+        if len(piece) > limit:
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.extend(_split_long(piece, limit, rest))
+            continue
+        joined = f"{cur} {piece}" if cur else piece
+        if len(joined) <= limit:
+            cur = joined
+        else:
+            out.append(cur)
+            cur = piece
+    if cur:
+        out.append(cur)
+    return out
+
 def _append_recursive(chunks, text, limit):
-    # Ha a hierarchikus szakasz átlépi a limitet, átfedéses mondatvágás
     if len(text) <= limit:
         if text not in chunks:
             chunks.append(text)
         return
 
-    sentences = re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ])', text)
+    sentences = [piece for s in re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ])', text)
+                 for piece in _split_long(s, limit)]
     current_chunk = ""
     prev_sentence = ""
 
@@ -48,14 +76,15 @@ def _append_recursive(chunks, text, limit):
         else:
             if current_chunk.strip():
                 chunks.append(current_chunk.strip())
-            current_chunk = prev_sentence + " " + sentence + " "
+            # átfedés az előző mondattal, ha a kettő együtt belefér a limitbe
+            overlap = prev_sentence + " " if len(prev_sentence) + 1 + len(sentence) <= limit else ""
+            current_chunk = overlap + sentence + " "
         prev_sentence = sentence
 
     if current_chunk.strip() and current_chunk.strip() not in chunks:
         chunks.append(current_chunk.strip())
 
 def section_chunks(short_name, valid_from, valid_to, sec_num, content, part, chapter, chapter_title, section_title):
-    # egy szakasz-verzió chunkjai: (metadata_text, [chunk_text, ...]); a jogszabályi hierarchia a chunk elejére kerül
     start_date = valid_from.strftime("%Y.%m.%d")
     end_date = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
 
@@ -76,7 +105,6 @@ def section_chunks(short_name, valid_from, valid_to, sec_num, content, part, cha
     return metadata, [f"{context_prefix}\n{chunk}" for chunk in split_into_chunks(content)]
 
 def fetch_sections(cursor, all_versions=False):
-    # a chunkolandó szakasz-verziók; all_versions=False: csak a ma hatályosak
     where = CURRENT_FILTER if not all_versions else "lv.processing_status IN ('extracted', 'processed')"
     cursor.execute(f"""
         WITH {VERSION_DATES}

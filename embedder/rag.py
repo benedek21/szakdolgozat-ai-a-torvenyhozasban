@@ -16,7 +16,9 @@ DB_URL = os.getenv("DATABASE_URL")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
 EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
-RERANK_MODEL    = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+RERANK_MODEL    = os.getenv("RERANK_MODEL", "BAAI/bge-reranker-v2-m3")
+_RERANK_MAX_LENGTHS = {"BAAI/bge-reranker-v2-m3": 1024}
+RERANK_MAX_LENGTH = int(os.getenv("RERANK_MAX_LENGTH", "0")) or _RERANK_MAX_LENGTHS.get(RERANK_MODEL)
 LLM_MODEL     = "gemma3:4b"
 
 RETRIEVAL_LIMIT = 5
@@ -52,8 +54,8 @@ def get_embedding_model():
 
 @lru_cache(maxsize=None)
 def get_reranker():
-    print(f"Reranker modell betöltése: {RERANK_MODEL} (device=cpu)")
-    model = CrossEncoder(RERANK_MODEL, device="cpu")
+    print(f"Reranker modell betöltése: {RERANK_MODEL} (device=cpu, max_length={RERANK_MAX_LENGTH or 'alap'})")
+    model = CrossEncoder(RERANK_MODEL, device="cpu", max_length=RERANK_MAX_LENGTH)
     print("Reranker modell betöltve.")
     return model
 
@@ -135,7 +137,6 @@ def search_hybrid(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     return cursor.fetchall()
 
 def _rerank(query, candidates):
-    # cross-encoder rangsor; a pont 7. elemként a sor végére kerül
     scores = get_reranker().predict([(query, row[4]) for row in candidates])
     return [(*row, score) for score, row in sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)]
 

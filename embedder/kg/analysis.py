@@ -1,10 +1,4 @@
-# A tudásgráf hálózatelemzése (NetworkX): fok, PageRank, betweenness, komponensek,
-# és összevetés a tisztán hivatkozási gráffal (hány komponensre esik a szakaszhalmaz).
-# A csak fogalmakból álló gráf külön riportot kap hubokkal és hubok nélkül (a Microsoft
-# prune_graph remove_ego_nodes megfelelője; hub = lx.is_hub: df / szakaszszám > lx.HUB_MAX_DF_RATIO).
-# Futtatás:
-#   docker compose run --rm embedder python /app/kg/analysis.py            # legutóbbi kész futás, kg_node_metrics-be ír
-#   docker compose run --rm embedder python /app/kg/analysis.py --dry-run  # csak riport
+# A tudásgráf hálózatelemzése - fok, PageRank, betweenness, komponensek, és összevetés a tisztán hivatkozási gráffal 
 
 import os
 import sys
@@ -22,8 +16,7 @@ from kg import search as kg_search
 
 DB_URL = os.getenv("DATABASE_URL")
 ANALYSIS_EDGE_TYPES = {"MENTIONS", "ABOUT", "DEFINES", "DEFINED_USING", "SAME_TERM", "CITES", "REFERS_TO"}
-ANALYSIS_NODE_TYPES = {"section", "concept", "external_act"}   # a többinek nincs éle a fenti típusok között
-# a fogalom–fogalom gráf élei: a determinisztikus lexikai élek és a kg.search közös típuskészlete
+ANALYSIS_NODE_TYPES = {"section", "concept", "external_act"}  
 CONCEPT_GRAPH_EDGE_TYPES = {"DEFINED_USING", "SAME_TERM"} | kg_search.CONCEPT_EDGE_TYPES
 TOP_N = 15
 
@@ -44,7 +37,7 @@ def to_digraph(idx, edge_types=None):
             if edge_types and e["type"] not in edge_types and not kg_search.is_concept_edge(e, idx.nodes):
                 continue
             add(src, e["dst"], e["type"])
-            if e["type"] == "RELATED":          # irány nélküli él (src < dst csak tárolási sorrend)
+            if e["type"] == "RELATED":          # irány nélküli él
                 add(e["dst"], src, e["type"])
     return g
 
@@ -56,7 +49,6 @@ def concept_graph(idx, drop_hubs=False):
     types = Counter()
     for src in sorted(idx.out):
         for e in idx.out[src]:
-            # a g-ben csak fogalom van, így a szerkezeti PART_OF nem kerülhet be
             if e["type"] not in CONCEPT_GRAPH_EDGE_TYPES or src not in g or e["dst"] not in g:
                 continue
             types[e["type"]] += 1

@@ -1,15 +1,8 @@
-# Hibrid jogi tudásgráf — determinisztikus réteg (LLM nélkül).
+# Hibrid tudásgráf.
 # Csomópontok: law, part, chapter, section, concept, external_act, amount.
 # Élek: PART_OF, DEFINES, ABOUT, MENTIONS, DEFINED_USING, SAME_TERM, CITES, REFERS_TO, STATES_AMOUNT,
-# valamint a mintaalapú fogalom–fogalom kapcsolatok (kg/patterns.py, method='regex'): EXEMPTS, SUBTYPE_OF,
-# EXCLUDES; a gráfba csak a vak mintán egyenként R-t kapott él (kg/patterns_verified.tsv, kézzel
-# ellenőrzött élkészlet) kerül, a többi csak a riportban;
-# és az együttes előfordulási réteg (kg/cooccur.py, method='cooccurrence'): RELATED, irány nélkül.
-#
-# Előfeltétel: database/kg_schema.sql lefuttatva (lásd a fájl fejlécét).
-# Futtatás:
-#   docker compose run --rm embedder python /app/kg/build.py --dry-run      # csak statisztika, nem ír
-#   docker compose run --rm embedder python /app/kg/build.py                # új run + concept-embeddingek
+# a mintaalapú fogalom–fogalom kapcsolatok: EXEMPTS, SUBTYPE_OF, EXCLUDES; 
+# az együttes előfordulási réteg: RELATED, irány nélkül.       
 
 import os
 import sys
@@ -31,7 +24,7 @@ MAX_DEFINITION_CHARS = 1500
 CHAPTER_ABOUT_WEIGHT = 0.3       # a fejezetcím gyengébb téma-jel, mint a § feletti alcím
 MAX_EVIDENCE_CHARS = kp.EVIDENCE_CHARS
 AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg↔fogalom él csak kellően specifikus fogalomra
-VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"   # a vak mintákon R-t kapott típusos élek
+VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"   
 
 
 def load_verified(path=VERIFIED_PATTERNS_FILE):
@@ -42,9 +35,6 @@ def load_verified(path=VERIFIED_PATTERNS_FILE):
     with open(path, encoding="utf-8") as fh:
         return {(r["type"], r["src"], r["dst"], r["evidence"]): r["verified_by"]
                 for r in csv.DictReader(fh, delimiter="\t")}
-
-
-# ------------------------------------------------------------------ betöltés
 
 _SECTIONS_SQL = """
     WITH version_dates AS (
@@ -84,17 +74,13 @@ def load_citations_db(cur, snapshot_date):
         GROUP BY 1, 2, 3, 4;
     """, {"d": snapshot_date})
     return cur.fetchall()
-
-
-# --------------------------------------------------------------- gráfépítés
-
 class KGBuilder:
     def __init__(self):
         self.nodes = {}                 # key -> dict
         self.edges = {}                 # (src, dst, type, method, source_section) -> dict
         self.verified = load_verified()
 
-    # --- csomópontok, élek
+    # csomópontok, élek
     def node(self, key, node_type, label, law_id=None, section_number=None, **props):
         n = self.nodes.get(key)
         if n is None:
@@ -147,7 +133,6 @@ class KGBuilder:
                              definition_section=section, definition_scope=scope)
         return key
 
-    # --- fő lépések
     def build(self, sections, citations=()):
         by_law = defaultdict(list)
         for s in sections:
@@ -191,7 +176,7 @@ class KGBuilder:
                       valid_from=str(s["valid_from"]) if s.get("valid_from") else None,
                       definition_section=lx.is_definition_section(s["content"] or "") or None)
             self.edge(sk, parent, "PART_OF", "structure")
-            # a fejezetcím ("ALANYI ADÓMENTESSÉG") téma-fogalom; az eljárási/záró fejezetek kimaradnak
+            # a fejezetcím ("ALANYI ADÓMENTESSÉG") téma-fogalom; az eljárási/záró fejezetek kihagyása
             ct = (s.get("chapter_title") or "").strip()
             if ct and "rendelkezés" not in ct.casefold() and ct.casefold() not in lx.GENERIC_TITLES:
                 label = ct[:1].upper() + ct[1:].lower() if ct.isupper() else ct
@@ -250,15 +235,13 @@ class KGBuilder:
                           inherited=inherited)
 
     def _proper_nouns(self, by_law):
-        # a tulajdonnév-jellegű fogalom ("Közösség") csak nagybetűvel illeszkedik; a jelölést a
-        # csomópont hordozza (lx.matcher_from_nodes)
+        # a tulajdonnévszerű fogalom csak nagybetűvel illeszkedik, a jelölést a csomópont hordozza
         for topic, secs in by_law.items():
             items = lx.law_wide_concepts(self.nodes, topic)
             for k, (upper, total) in lx.proper_noun_concepts(items, (s["content"] for s in secs)).items():
                 self.nodes[k]["props"].update(case_sensitive=True, upper_mid_sentence=[upper, total])
 
     def _mentions(self, by_law):
-        # a kg.search ugyanezt építi, de külső jogszabály nélkül
         self._matchers = {t: kc.matcher_for(self.nodes, t) for t in by_law}
         df = Counter()
         n_docs = defaultdict(int)
@@ -282,8 +265,7 @@ class KGBuilder:
                 n["props"]["idf"] = round(lx.idf(df.get(k, 0), docs), 4)
 
     def _relations(self, by_law):
-        # mintaalapú fogalom–fogalom kapcsolatok: ugyanaz az illesztő, mint a MENTIONS-nél, így csak
-        # meglévő fogalom kerülhet élre; az eldobott jelöltek okkal együtt a riportba mennek
+        # mintaalapú fogalom–fogalom kapcsolatok: ugyanaz az illesztő, mint a MENTIONS-nél
         self.pattern_events = []
         for topic, secs in by_law.items():
             matcher = self._matchers[topic]
@@ -302,8 +284,7 @@ class KGBuilder:
                                   verified_by=verified_by)
 
     def _cooccurrence(self, by_law):
-        # RELATED: két fogalom ugyanabban az elemzési egységben, MS-féle PMI, nyesés; a hub-kizáráshoz a
-        # _mentions df-je kell. Független a mintaalapú rétegtől.
+        # RELATED: két fogalom ugyanabban az elemzési egységben van
         sections = [s for topic in sorted(by_law) for s in by_law[topic]]
         df = {k: n["props"].get("df", 0) for k, n in self.nodes.items() if n["type"] == "concept"}
         edges, self.cooc_report = kc.extract(sections, self._matchers, df, self.n_sections, MAX_EVIDENCE_CHARS)
@@ -324,7 +305,6 @@ class KGBuilder:
                               source=(n["law_id"], n["props"].get("definition_section")))
 
     def _same_term(self):
-        # ÁFA–SZJA híd: azonos tő-alakú fogalom mindkét törvényben (a hivatkozási gráfban 0 cross_law él van)
         by_stem = defaultdict(list)
         for k, n in self.nodes.items():
             if n["type"] == "concept":
@@ -364,7 +344,6 @@ class KGBuilder:
                         self.edge(ak, ck, "AMOUNT_OF", "lexicon", evidence=a["sentence"],
                                   source=(s["law_id"], s["section_number"]))
 
-    # --- riport
     def stats(self):
         nt = Counter(n["type"] for n in self.nodes.values())
         et = Counter(f"{e['type']}/{e['method']}" for e in self.edges.values())
@@ -383,17 +362,13 @@ class KGBuilder:
             "cooccurrence": self.cooc_report,
         }
 
-
-# --------------------------------------------------------------- DB-írás
-
 def ensure_schema(cur):
     cur.execute("SELECT to_regclass('public.kg_runs'), to_regclass('public.kg_nodes'), to_regclass('public.kg_edges');")
     if None in cur.fetchone():
-        print("Hiba: a kg_* táblák hiányoznak. Futtasd előbb a database/kg_schema.sql-t (lásd a fejlécét).")
+        print("Hiba: a kg_* táblák hiányoznak")
         sys.exit(1)
 
 def embedding_model():
-    # a kérdés-embedding modellje (rag.py): a fogalom-vektor csak ugyanabban a térben hasonlítható
     import rag
     return rag.EMBEDDING_MODEL
 
@@ -447,9 +422,6 @@ def write_db(conn, builder, snapshot_date, params, embeddings):
     cur.close()
     return run_id
 
-
-# ------------------------------------------------------------------ main
-
 def _print_report(builder):
     st = builder.stats()
     print(json.dumps(st, ensure_ascii=False, indent=2))
@@ -458,7 +430,7 @@ def _print_report(builder):
     print("\nLeggyakrabban említett fogalmak (df):")
     for n in top:
         print(f"  {n['props'].get('df', 0):4d}  {n['label']}  [{', '.join(n['props'].get('origins', []))}]")
-    print("\nCsak nagybetűvel illesztett (tulajdonnév-jellegű) fogalmak:")
+    print("\nNagybetűvel illesztett (tulajdonnév-jellegű) fogalmak:")
     for n in sorted((c for c in concepts if c["props"].get("case_sensitive")), key=lambda n: n["key"]):
         print(f"  {n['key']}  nagybetűs/összes a mondat belsejében: {n['props']['upper_mid_sentence']}")
     print("\nMinta definíciók:")
@@ -495,7 +467,7 @@ def _print_cooccurrence(builder, top=15):
     label = lambda key: builder.nodes[key]["label"]
     print(f"\nEgyüttes előfordulási réteg ({kc.COOC_VERSION}): {rep['units']} egység, "
           f"{rep['concepts_in_units']} fogalom szerepel egységben")
-    print("  jelölt párok és szűrők (sorrendben):")
+    print("  jelölt párok és szűrők:")
     names = {"candidates": "jelölt pár", "min_count": f"count >= {kc.MIN_COUNT}", "pmi_positive": "pmi > 0",
              "hub": f"hub-kizárás (df/szakasz > {kc.HUB_MAX_DF_RATIO})",
              "weight_pct": f"alsó {kc.MIN_EDGE_WEIGHT_PCT}% PMI kiesik"}
@@ -528,10 +500,10 @@ def _print_cooccurrence(builder, top=15):
         print(f"      „{e['evidence']}”")
 
 def main():
-    ap = argparse.ArgumentParser(description="Hibrid jogi tudásgráf — determinisztikus réteg")
+    ap = argparse.ArgumentParser(description="Hibrid tudásgráf")
     ap.add_argument("--date", default=None, help="hatályállapot (YYYY-MM-DD), alapértelmezés: ma")
-    ap.add_argument("--dry-run", action="store_true", help="csak statisztika, nem ír a DB-be")
-    ap.add_argument("--no-embed", action="store_true", help="fogalom-embedding nélkül (a kg mód vektoros fogalom-illesztése kimarad)")
+    ap.add_argument("--dry-run", action="store_true", help="csak statisztika")
+    ap.add_argument("--no-embed", action="store_true", help="fogalom-embedding nélkül")
     args = ap.parse_args()
 
     snapshot = datetime.date.fromisoformat(args.date) if args.date else datetime.date.today()
@@ -551,10 +523,10 @@ def main():
     _print_report(builder)
 
     if args.dry_run:
-        print("\n--dry-run: nem írtam az adatbázisba.")
+        print("\n--dry-run: nem írt az adatbázisba.")
         return
 
-    ensure_schema(cur)              # a GPU-s embedding előtt derüljön ki, ha hiányzik a séma
+    ensure_schema(cur)             
     cur.close()
     embeddings = {} if args.no_embed else embed_concepts(builder)
     params = {"snapshot_date": str(snapshot), "builder_version": BUILDER_VERSION,

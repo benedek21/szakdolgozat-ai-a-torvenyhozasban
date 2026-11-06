@@ -1,13 +1,9 @@
-# Tudásgráf-alapú visszakeresés ("kg" keresési mód).
+# Tudásgráf-alapú visszakeresés
 # A rerank seedek mellé a tudásgráfból hoz kontextust:
-#   1. fogalom-illesztés a kérdésre: lexikai (tő-alapú) + vektoros (fogalom-embedding);
-#   2. jelölt szakaszok: a fogalmak ABOUT / MENTIONS / AMOUNT_OF élei, a seedek CITES élei, és a kérdés
-#      fogalmai közti fogalom–fogalom élek szakaszai (COOC, a Microsoft text-unit-rangsorának megfelelője);
-#   3. kontextus: szakaszonként a kérdéshez legközelebbi chunk, fogalom-definíciók,
-#      számszerű tények és fogalom–fogalom kapcsolatok idézettel, rögzített karakter-kerettel.
-# A kapcsolatok rangsora a Microsoft local search _filter_relationships logikája: előbb a hálózaton belüli
-# élek (mindkét végpont a kérdés fogalma), utána a kívüliek (links, kombinált fokszám, kulcs).
-# A kimenet a meglévő 6 elemű retrieval tuple; a gráfból jövő sor similarity-je None.
+#   1. fogalom-illesztés a kérdésre: lexikai + vektoros
+#   2. jelölt szakaszok: a fogalmak ABOUT / MENTIONS / AMOUNT_OF élei, a seedek CITES élei, és a kérdés fogalmai közti fogalom–fogalom élek szakaszai
+#   3. kontextus: szakaszonként a kérdéshez legközelebbi chunk, fogalom-definíciók, számszerű tények és fogalom–fogalom kapcsolatok idézettel, rögzített karakter-kerettel.
+# A kapcsolatok rangsora: előbb a hálózaton belüli élek, utána a kívüliek.
 
 import math
 import datetime
@@ -24,28 +20,37 @@ KG_MAX_DEFINITIONS = 3
 KG_DEF_MAX_CHARS = 700
 KG_MAX_FACTS = 4
 KG_MAX_RELATIONS = 8
-KG_MAX_SECONDARY = 3             # hálózaton kívüli RELATED-szomszédok (PMI szerint), csak definíció-sort hoznak
-KG_CHAR_BUDGET = 8000            # a gráf által hozzáadott szöveg plafonja (a hígulás ellen)
+KG_MAX_SECONDARY = 3             # hálózaton kívüli RELATED-szomszédok, csak definíció-sort hoznak
+KG_CHAR_BUDGET = 8000            # a gráf által hozzáadott szöveg plafonja
 KG_AUX_SHARE = 0.30              # definíciók + tények + kapcsolatok max. aránya a KG-kereten belül
 
 W_ABOUT = 3.0
 W_MENTION = 1.0
 W_AMOUNT = 1.0
 W_CITES = 1.5
-W_COOC = 1.5                     # a kérdés két fogalmáról együtt szóló szakasz (rögzítve a mérés előtt)
+W_COOC = 1.5                     # a kérdés két fogalmáról együtt szóló szakasz
 
-# a fogalom–fogalom élek közös típuskészlete: a mintaalapú típusos réteg (kg.patterns) és az együttes
-# előfordulási RELATED (kg.cooccur); a felhasználási pontok erre szűrnek, nem a method-ra
+# a fogalom–fogalom élek közös típuskészlete: a kg.patterns és az együttes kg.cooccur, a felhasználási pontok erre szűrnek
 CONCEPT_EDGE_TYPES = kp.RELATION_EDGE_TYPES | {"RELATED"}
 
-# ablációs változatok (evaluate_batch --kg-variant): melyik fogalom–fogalom réteg él a lekérdezésben;
-# a DEFINED_USING / SAME_TERM determinisztikus réteg mindegyikben marad
+# melyik fogalom–fogalom réteg él a lekérdezésben;
 KG_VARIANT_TYPES = {
     "full": CONCEPT_EDGE_TYPES,
     "no_related": CONCEPT_EDGE_TYPES - {"RELATED"},
     "no_typed": frozenset({"RELATED"}),
     "no_concept_edges": frozenset(),
+    "no_vector": CONCEPT_EDGE_TYPES,
+    "no_cites": CONCEPT_EDGE_TYPES,
 }
+#   vector: a vektoros fogalom-illesztés, nélküle csak a lexikai illesztés marad
+#   cites:  a seedek CITES-szomszédai mint jelöltek, nélküle tisztán fogalmi gráf
+KG_VARIANT_SWITCHES = {
+    "no_vector": {"vector": False},
+    "no_cites": {"cites": False},
+}
+
+def variant_switches(variant):
+    return {"vector": True, "cites": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
 
 def is_concept_edge(e, nodes):
     # a típus mellett a végpontoknak is fogalomnak kell lenniük
@@ -53,11 +58,7 @@ def is_concept_edge(e, nodes):
             and nodes.get(e["dst"], {}).get("type") == "concept")
 
 
-# ------------------------------------------------------------ memóriaindex
-
 class KGIndex:
-    """Egy kg_runs futás teljes gráfja memóriában (run 2: 1 214 csomópont)."""
-
     def __init__(self, nodes, edges, run_id=None, snapshot_date=None):
         self.run_id, self.snapshot_date = run_id, snapshot_date
         self.nodes = {n["key"]: n for n in nodes}
@@ -80,16 +81,15 @@ class KGIndex:
         self._matchers = {t: lx.matcher_from_nodes(lx.law_wide_concepts(self.nodes, t), self.nodes)
                           for t in self.sections_per_topic}
 
-    # --- fogalom-illesztés
     def link_lexical(self, query, topic=None):
         topics = [topic] if topic in self._matchers else sorted(self._matchers)
         out = []
         for t in topics:
             for key, _cnt in self._matchers[t].find(query, strict_case=False).items():
                 out.append((key, 1.0, "lexical"))
-        # a túl általános fogalom ("adó") csak akkor marad, ha címként vagy definícióként hordoz jelet
+        # a túl általános fogalom csak akkor marad, ha címként vagy definícióként hordoz jelet
         out = [x for x in out if not self._too_generic(x[0]) or self._has_anchor(x[0])]
-        # a specifikusabb (nagyobb idf) fogalom előre; determinisztikus
+        # a specifikusabb fogalom előre
         out.sort(key=lambda x: (-self.nodes[x[0]]["props"].get("idf", 0), x[0]))
         return out
 
@@ -103,23 +103,16 @@ class KGIndex:
     def _too_generic(self, key):
         return lx.is_hub(self.nodes[key]["props"].get("df", 0), self.sections_per_topic[lx.key_topic(key)])
 
-    # --- fogalom–fogalom élek
     @staticmethod
     def _strength(e):
         return (e.get("props") or {}).get("pmi", e["weight"]) if e["type"] == "RELATED" else e["weight"]
 
     @classmethod
     def _edge_order(cls, e):
-        # a típusos (mintaalapú) él előbb, utána a RELATED PMI szerint; determinisztikus
+        # a típusos él előbb, utána a RELATED PMI szerint
         return (e["type"] == "RELATED", -cls._strength(e), e["src"], e["dst"], e["type"])
 
     def concept_links(self, concept_keys, types=CONCEPT_EDGE_TYPES):
-        """A kérdés fogalmait érintő fogalom–fogalom élek (MS _filter_relationships).
-
-        Vissza: (hálózaton belüli élek, hálózaton kívüli [(él, külső végpont, links)]). A belső élek
-        _edge_order szerint; a külsők a links (a külső végpont hány különböző kérdés-fogalomhoz
-        kapcsolódik), a kombinált fokszám (a két végpont fogalom–fogalom fokszáma), végül a kulcs szerint.
-        """
         keys = set(concept_keys)
         seen, inside, outside = set(), [], []
         for ck in sorted(keys):
@@ -139,8 +132,7 @@ class KGIndex:
                                         x[0]["src"], x[0]["dst"], x[0]["type"]))
         return inside, outside
 
-    # --- jelöltek
-    def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES):
+    def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES, cites=True):
         seeds = set(seed_keys)
         score = defaultdict(float)
         reasons = defaultdict(list)
@@ -183,8 +175,7 @@ class KGIndex:
             for num in secs:
                 add(f"section:{topic}:{num}", W_COOC * weight[e["src"]] * weight[e["dst"]], f"COOC:{a}+{b}")
 
-        # másodlagos fogalmak: előbb a definíciós és típusos szomszédok (ábécérendben, mint eddig), utána a
-        # hálózaton kívüli RELATED-szomszédok közül a KG_MAX_SECONDARY legnagyobb PMI-jű
+        # másodlagos fogalmak: előbb a definíciós és típusos szomszédok, utána a hálózaton kívüli RELATED-szomszédok
         secondary = sorted(secondary)
         rel_out = sorted((x for x in outside if x[0]["type"] == "RELATED"),
                          key=lambda x: (-self._strength(x[0]), x[1]))
@@ -196,7 +187,7 @@ class KGIndex:
                 extra.append(other)
         secondary += extra
 
-        for sk in sorted(seeds):
+        for sk in (sorted(seeds) if cites else ()):
             for e in self.out[sk] + self.inc[sk]:
                 scanned += 1
                 if e["type"] == "CITES":
@@ -217,7 +208,6 @@ class KGIndex:
         return out
 
     def facts(self, concept_keys, allowed_sections=None):
-        # csak a kiválasztott (seed vagy jelölt) szakaszok tényei: megerősítenek, nem hoznak új zajt
         out, seen = [], set()
         for ck in concept_keys:
             for e in self.inc[ck]:
@@ -237,12 +227,6 @@ class KGIndex:
         return out
 
     def relations(self, concept_keys, types=CONCEPT_EDGE_TYPES):
-        """Fogalom–fogalom kapcsolatok idézettel, a concept_links rangsorában (előbb a hálózaton belüliek).
-
-        Vissza: mind a rangsorolt kapcsolat {"section", "text", "pair", "type", "in_network", "status"};
-        status = "kept" az első KG_MAX_RELATIONS-ben, különben "rank". Egy (src, dst, típus) egyszer
-        szerepel: a típusos él szakaszonként külön él, a kontextusba egy idézet elég.
-        """
         inside, outside = self.concept_links(concept_keys, types)
         out, seen = [], set()
         for e, inn in [(e, True) for e in inside] + [(x[0], False) for x in outside]:
@@ -258,9 +242,6 @@ class KGIndex:
                         "in_network": inn, "status": "kept" if i < KG_MAX_RELATIONS else "rank"})
         return out
 
-
-# ------------------------------------------------------------ DB-betöltés
-
 _cache = {}
 _lock = threading.Lock()
 
@@ -273,7 +254,7 @@ def latest_run(cursor, target_date):
     return cursor.fetchone()
 
 def resolve_run(cursor, run_id=None):
-    # a megadott vagy a legutóbbi kész futás: (id, snapshot_date)
+    # a megadott vagy a legutóbbi kész futás
     if run_id is None:
         run = latest_run(cursor, datetime.date.today())
     else:
@@ -358,23 +339,17 @@ def _best_chunk(cursor, section_id, query_embedding):
     row = cursor.fetchone()
     return row[0] if row else None
 
-
-# ------------------------------------------------------------ fő belépő
-
 def _split_key(section_key):
     _, topic, num = section_key.split(":", 2)
     return topic, num
 
 def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_date=None,
               char_budget=KG_CHAR_BUDGET, variant=None):
-    """seeds: a rerank sorai. Vissza: (gráfból hozott sorok, stats).
-
-    variant: KG_VARIANT_TYPES kulcsa (rag.retrieve kg_variant), None esetén "full".
-    """
     if target_date is None:
         target_date = datetime.date.today()
     variant = variant or "full"
     types = KG_VARIANT_TYPES[variant]
+    switches = variant_switches(variant)
     stats = {"used": False, "fallback_rerank": False, "ranking": "kg_score", "kg_variant": variant,
              "seed_count": len(seeds), "char_budget": char_budget, "chars_used": 0}
 
@@ -392,7 +367,8 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     # 1. fogalom-illesztés
     linked = idx.link_lexical(query, topic)
     seen = {k for k, _, _ in linked}
-    for key, sim, via in link_vector(cursor, run_id, query_embedding, law_id):
+    vector_links = link_vector(cursor, run_id, query_embedding, law_id) if switches["vector"] else []
+    for key, sim, via in vector_links:
         if key not in seen:
             linked.append((key, sim, via))
             seen.add(key)
@@ -401,7 +377,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
 
     # 2. jelöltek
     seed_keys = [f"section:{idx.topic_of_name[row[0]]}:{row[3]}" for row in seeds if row[0] in idx.topic_of_name]
-    candidates, secondary, scanned = idx.expand(seed_keys, linked, types)
+    candidates, secondary, scanned = idx.expand(seed_keys, linked, types, cites=switches["cites"])
     if topic:
         candidates = [c for c in candidates if lx.key_topic(c[0]) == topic]
     stats.update(edges_scanned=scanned, neighbours_found=len(candidates))
@@ -443,7 +419,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         return True
 
     main_budget = char_budget - aux_budget
-    status = {}                     # a jelöltek sorsa a statsba (MS return_candidate_context)
+    status = {}                     # a jelöltek sorsa a statsba
     for sk, sc, why in top:
         key = _split_key(sk)
         v = versions.get(key)
@@ -460,11 +436,10 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         else:
             status[sk] = "budget"
 
-    # a statsban a ténylegesen kontextusba került sorok száma szerepel, nem a tervezetté
+    # a statsban a kontextusba került sorok száma szerepel
     limit = used + aux_budget
     n_defs = sum(emit((lx.key_topic(ck), def_sec), text, limit) for ck, def_sec, text in defs)
     n_facts = sum(emit(_split_key(sk), text, limit) for sk, text in facts)
-    # forrásszakaszonként egy sor, a csoportok a rangsor szerinti első előfordulás sorrendjében
     by_sec = defaultdict(list)
     for r in rels:
         by_sec[r["section"]].append(r)
