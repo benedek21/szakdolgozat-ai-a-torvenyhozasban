@@ -61,3 +61,10 @@ CREATE TABLE IF NOT EXISTS kg_node_metrics (
     component_id INTEGER,
     UNIQUE(run_id, node_id)
 );
+-- Leiden-közösség (analysis.py, seed 42, a strukturális réteg nélküli gráfon); régi táblához pótlólag
+ALTER TABLE kg_node_metrics ADD COLUMN IF NOT EXISTS community_id INTEGER;
+
+-- a kg_nodes-ra mutató FK-k indexei: nélkülük a csomópont-kaszkádtörlés soronként a teljes táblát olvassa
+CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges (src_node_id);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges (dst_node_id);
+CREATE INDEX IF NOT EXISTS idx_kg_node_metrics_node ON kg_node_metrics (node_id);
