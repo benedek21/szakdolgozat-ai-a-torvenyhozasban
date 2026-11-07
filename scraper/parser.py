@@ -37,7 +37,7 @@ SUBCHAPTER_RE = re.compile(r'^(\d+[a-z]?)\.\s*alfejezet$')
 NEW_FORMAT_MARKER = "Lekérdezés ideje:"
 
 def is_centered(spans, page_width, tolerance=25.0):
-    # a strukturális címek (RÉSZ, Fejezet, szakaszcím) középre igazítottak,
+    # a címek középre igazítottak,
     # a törzsszöveg balra zárt
     x0 = min(s["bbox"][0] for s in spans)
     x1 = max(s["bbox"][2] for s in spans)
@@ -138,7 +138,7 @@ def join_lines(lines):
     return normalize_text(out)
 
 def extract_sections(pdf_path):
-    # egy PDF-ből kinyeri a normatív szakaszokat a hierarchia-metaadatokkal.
+    # egy PDF-ből kinyeri a szakaszokat a hierarchia-metaadatokkal.
     doc = fitz.open(pdf_path)
 
     # formátum-ellenőrzés
@@ -167,10 +167,6 @@ def extract_sections(pdf_path):
             if kind == "skip" or kind == "doc_title":
                 continue
 
-            # többsoros szakaszcím: a folytatósor kisbetűvel kezdődik, vagy (a régebbi PDF-ekben)
-            # ugyanazon az oldalon szimpla sorközzel (~1,2 × betűméret) követi az előzőt. A nagybetűs,
-            # dupla sorközű címsor új, alárendelt alcím ("Teljesítés helye termék értékesítése
-            # esetében" / "Általános szabály"), az újabb PDF-ekben a folytatósor is dupla sorközű.
             title_continues = False
             if kind == "section_title":
                 size = max(s.get("size", 0) for s in spans)
@@ -179,6 +175,8 @@ def extract_sections(pdf_path):
                     title_continues = text[:1].islower() or (
                         ppno == pno and 0 < y - py <= 1.6 * max(size, psize))
                 prev_title_pos = (pno, y, size)
+            # a többsoros fejezetcím
+            chapter_title_continues = kind == "chapter_title" and prev_kind == "chapter_title"
             prev_kind = kind
 
             if kind == "annex":
@@ -194,11 +192,11 @@ def extract_sections(pdf_path):
                 continue
 
             if kind == "chapter_title":
-                chapter_title = text
+                chapter_title = join_lines([chapter_title, text]) if chapter_title_continues and chapter_title else text
                 continue
 
             if kind == "section_title":
-                # folytatósor: hozzáfűzés (sorvégi elválasztással együtt), különben új cím
+                # folytatósor: hozzáfűzés, különben új cím
                 pending_title = join_lines([pending_title, text]) if title_continues and pending_title else text
                 continue
 
@@ -243,7 +241,7 @@ def generate_hash(law_id, section_num, text):
     return hashlib.md5(clean_text.encode('utf-8')).hexdigest()
 
 def process_pdfs(only_pending=True):
-    # feldolgozza a law_versions PDF-jeit; only_pending=False -> mindet újra
+    # feldolgozza a law_versions PDF-jeit
     with session() as (conn, cursor):
         where = "WHERE processing_status = 'pending'" if only_pending else ""
         cursor.execute(f"SELECT id, source_pdf_path, law_id FROM law_versions {where} ORDER BY id;")
