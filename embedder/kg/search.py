@@ -3,12 +3,13 @@
 #   1. fogalom-illesztés a kérdésre: lexikai + vektoros
 #   2. jelölt szakaszok: a fogalmak ABOUT / MENTIONS / AMOUNT_OF élei, a seedek CITES élei, és a kérdés fogalmai közti fogalom–fogalom élek szakaszai
 #   3. kontextus: szakaszonként a kérdéshez legközelebbi chunk, fogalom-definíciók, számszerű tények és fogalom–fogalom kapcsolatok idézettel, rögzített karakter-kerettel.
-# A kapcsolatok rangsora: előbb a hálózaton belüli élek, utána a kívüliek.
+# A kapcsolatok rangsora: előbb a hálózaton belüli élek, utána a kívüliek
 
+import re
 import math
 import datetime
 import threading
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from kg import lexicon as lx
 from kg import patterns as kp
@@ -19,6 +20,10 @@ KG_MAX_SECTIONS = 6
 KG_MAX_DEFINITIONS = 3
 KG_DEF_MAX_CHARS = 700
 KG_MAX_FACTS = 4
+KG_TIMELINE_SECTIONS = 3        # legfeljebb ennyi szakasz idősora a változási blokkban
+# időbeli kérdés évszám vagy változásra utaló szó
+TEMPORAL_YEAR = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
+TEMPORAL_WORDS = re.compile(r"változ|mikortól|mióta|\bóta\b|emelt|emelk", re.IGNORECASE)
 KG_MAX_RELATIONS = 8
 KG_MAX_SECONDARY = 3             # hálózaton kívüli RELATED-szomszédok, csak definíció-sort hoznak
 KG_CHAR_BUDGET = 8000            # a gráf által hozzáadott szöveg plafonja
@@ -29,6 +34,8 @@ W_MENTION = 1.0
 W_AMOUNT = 1.0
 W_CITES = 1.5
 W_COOC = 1.5                     # a kérdés két fogalmáról együtt szóló szakasz
+W_COMMUNITY = 0.5                # a seeddel közös fogalom a Leiden-közösségen belül
+COMMUNITY_EDGE_TYPES = {"MENTIONS", "ABOUT", "DEFINES"}
 
 # a fogalom–fogalom élek közös típuskészlete: a kg.patterns és az együttes kg.cooccur, a felhasználási pontok erre szűrnek
 CONCEPT_EDGE_TYPES = kp.RELATION_EDGE_TYPES | {"RELATED"}
@@ -41,19 +48,36 @@ KG_VARIANT_TYPES = {
     "no_concept_edges": frozenset(),
     "no_vector": CONCEPT_EDGE_TYPES,
     "no_cites": CONCEPT_EDGE_TYPES,
+    "no_cite_units": CONCEPT_EDGE_TYPES,
+    "no_community": CONCEPT_EDGE_TYPES,
+    "community_v1": CONCEPT_EDGE_TYPES,
+    "community_v2": CONCEPT_EDGE_TYPES,
+    "community_v3": CONCEPT_EDGE_TYPES,
+    "no_timeline": CONCEPT_EDGE_TYPES,
 }
-#   vector: a vektoros fogalom-illesztés, nélküle csak a lexikai illesztés marad
-#   cites:  a seedek CITES-szomszédai mint jelöltek, nélküle tisztán fogalmi gráf
+
 KG_VARIANT_SWITCHES = {
     "no_vector": {"vector": False},
     "no_cites": {"cites": False},
+    "no_cite_units": {"cite_units": False},
+    "no_community": {"community": False},      
+    "community_v1": {"community": True},
+    "community_v2": {"community": "v2"},
+    "community_v3": {"community": "v3"},
+    "no_timeline": {"timeline": False},
 }
 
 def variant_switches(variant):
-    return {"vector": True, "cites": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
+    return {"vector": True, "cites": True, "cite_units": True, "community": False, "timeline": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
+
+def chunk_matches_unit(body, unit):
+    m = re.match(r"(?:\((\d+[a-z]?)\))?\s*(?:([a-z]{1,2})\))?$", unit)
+    para, point = m.group(1), m.group(2)
+    if para and not body.startswith(f"({para})"):
+        return False
+    return not point or re.search(rf"(?:^|[\s:;,]){point}\)\s(?!pont|alpont)", body) is not None
 
 def is_concept_edge(e, nodes):
-    # a típus mellett a végpontoknak is fogalomnak kell lenniük
     return (e["type"] in CONCEPT_EDGE_TYPES and nodes.get(e["src"], {}).get("type") == "concept"
             and nodes.get(e["dst"], {}).get("type") == "concept")
 
@@ -87,9 +111,7 @@ class KGIndex:
         for t in topics:
             for key, _cnt in self._matchers[t].find(query, strict_case=False).items():
                 out.append((key, 1.0, "lexical"))
-        # a túl általános fogalom csak akkor marad, ha címként vagy definícióként hordoz jelet
         out = [x for x in out if not self._too_generic(x[0]) or self._has_anchor(x[0])]
-        # a specifikusabb fogalom előre
         out.sort(key=lambda x: (-self.nodes[x[0]]["props"].get("idf", 0), x[0]))
         return out
 
@@ -132,14 +154,59 @@ class KGIndex:
                                         x[0]["src"], x[0]["dst"], x[0]["type"]))
         return inside, outside
 
-    def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES, cites=True):
+    def community_links(self, seeds):
+        com = lambda k: self.nodes[k].get("community")
+        sec_edge = lambda e: e["type"] in COMMUNITY_EDGE_TYPES and e["method"] != "structure"
+        out = []
+        for sk in sorted(seeds):
+            c0 = com(sk) if sk in self.nodes else None
+            if c0 is None:
+                continue
+            for ck in sorted({e["dst"] for e in self.out[sk] if sec_edge(e)}):
+                if self.nodes[ck]["type"] != "concept" or com(ck) != c0 or self._too_generic(ck):
+                    continue
+                out += [(e["src"], ck) for e in self.inc[ck]
+                        if sec_edge(e) and e["src"] != sk and com(e["src"]) == c0]
+        return sorted(set(out))
+
+    def community_links_v2(self, linked, inherit=False):
+        # szakasz -> (pont, testvérfogalom): q illesztett fogalom, c testvérfogalom (közös szakasz q-val), mind K-ban
+        com = lambda k: self.nodes[k].get("community")
+        sec_edge = lambda e: e["type"] in COMMUNITY_EDGE_TYPES and e["method"] != "structure"
+        size = Counter(n.get("community") for n in self.nodes.values())
+        real = lambda c: c is not None and size[c] > 1
+        best = {}
+        for q, w, _via in linked:
+            k = com(q)
+            if self._too_generic(q):
+                continue
+            q_edge = sec_edge
+            if inherit and not real(k):
+                about = lambda e: e["type"] == "ABOUT" and e["method"] == "structure"
+                coms = Counter(com(e["src"]) for e in self.inc[q] if about(e) and real(com(e["src"])))
+                k = min(coms, key=lambda c: (-coms[c], c)) if coms else None
+                q_edge = lambda e: sec_edge(e) or about(e)
+            if k is None:
+                continue
+            secs_q = {e["src"] for e in self.inc[q] if q_edge(e) and com(e["src"]) == k}
+            sibs = {e["dst"] for s in secs_q for e in self.out[s] if sec_edge(e)}
+            for c in sorted(sibs):
+                if c == q or self.nodes[c]["type"] != "concept" or com(c) != k or self._too_generic(c):
+                    continue
+                val = W_COMMUNITY * w * self.specificity(c)
+                for e in self.inc[c]:
+                    t = e["src"]
+                    if sec_edge(e) and com(t) == k and (t not in best or val > best[t][0]):
+                        best[t] = (val, c)
+        return best
+
+    def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES, cites=True, community=True):
         seeds = set(seed_keys)
         score = defaultdict(float)
         reasons = defaultdict(list)
         scanned = 0
 
         def add(sec, val, why):
-            # az értelmező rendelkezés (SZJA 3. §, ~51 000 kar.) definíció-sorként jön, nem szakaszként
             if sec in seeds or sec not in self.nodes or self.nodes[sec]["props"].get("definition_section"):
                 return
             score[sec] += val
@@ -187,16 +254,29 @@ class KGIndex:
                 extra.append(other)
         secondary += extra
 
+        cite_units = defaultdict(list)          # a seed által hivatkozott szakasz -> hivatkozott egységek
         for sk in (sorted(seeds) if cites else ()):
             for e in self.out[sk] + self.inc[sk]:
                 scanned += 1
                 if e["type"] == "CITES":
                     other = e["dst"] if e["src"] == sk else e["src"]
                     add(other, W_CITES * (1 + math.log(e["weight"])) / 2, "CITES")
+                    targets = (e.get("props") or {}).get("targets") if e["src"] == sk else None
+                    if targets:
+                        cite_units[other] += [u for u in targets if u not in cite_units[other]]
+
+        if community in ("v2", "v3"):
+            for sec, (val, ck) in sorted(self.community_links_v2(linked, inherit=community == "v3").items()):
+                scanned += 1
+                add(sec, val, f"COMMUNITY{community[1]}:{self.nodes[ck]['label']}")
+        elif community:
+            for sec, ck in self.community_links(seeds):
+                scanned += 1
+                add(sec, W_COMMUNITY * self.specificity(ck), f"COMMUNITY:{self.nodes[ck]['label']}")
 
         ranked = sorted(score, key=lambda s: (-score[s], s))
         candidates = [(s, round(score[s], 4), reasons[s]) for s in ranked]
-        return candidates, secondary, scanned
+        return candidates, secondary, scanned, dict(cite_units)
 
     def definitions(self, concept_keys):
         out = []
@@ -267,11 +347,13 @@ def load_index(cursor, run_id, snapshot_date=None):
         if run_id in _cache:
             return _cache[run_id]
         cursor.execute("""
-            SELECT node_key, node_type, label, law_id, section_number, properties
-            FROM kg_nodes WHERE run_id = %s;
+            SELECT n.node_key, n.node_type, n.label, n.law_id, n.section_number, n.properties, m.community_id
+            FROM kg_nodes n
+            LEFT JOIN kg_node_metrics m ON m.node_id = n.id AND m.run_id = n.run_id
+            WHERE n.run_id = %s;
         """, (run_id,))
-        nodes = [{"key": k, "type": t, "label": l, "law_id": li, "section_number": s, "props": p or {}}
-                 for k, t, l, li, s, p in cursor.fetchall()]
+        nodes = [{"key": k, "type": t, "label": l, "law_id": li, "section_number": s, "props": p or {},
+                  "community": c} for k, t, l, li, s, p, c in cursor.fetchall()]
         cursor.execute("""
             SELECT s.node_key, d.node_key, e.edge_type, e.method, e.weight, e.evidence,
                    e.source_law_id, e.source_section_number, e.properties
@@ -285,7 +367,7 @@ def load_index(cursor, run_id, snapshot_date=None):
                   "source_law_id": sl, "source_section_number": ss, "props": p or {}}
                  for a, b, t, m, w, ev, sl, ss, p in cursor.fetchall()]
         idx = KGIndex(nodes, edges, run_id=run_id, snapshot_date=snapshot_date)
-        _cache.clear()          # csak a legutóbbi futást tartjuk
+        _cache.clear()          
         _cache[run_id] = idx
         return idx
 
@@ -337,6 +419,73 @@ def _best_chunk(cursor, section_id, query_embedding):
     row = cursor.fetchone()
     return row[0] if row else None
 
+def _cited_chunk(cursor, section_id, units, query_embedding):
+    # a hivatkozott egységek chunkjai közül a kérdéshez legközelebbi -  ha egyik egység sem párosítható, None
+    cursor.execute("""
+        SELECT chunk_text FROM document_chunks
+        WHERE section_id = %s AND embedding IS NOT NULL
+        ORDER BY embedding <=> %s::vector, chunk_index;
+    """, (section_id, str(query_embedding)))
+    for (text,) in cursor.fetchall():
+        body = text.split("\n", 1)[-1]
+        if any(chunk_matches_unit(body, u) for u in units):
+            return text
+    return None
+
+def temporal_start(query):
+    # None: nem időbeli kérdés - különben az idősor kezdete 
+    years = [int(y) for y in TEMPORAL_YEAR.findall(query)]
+    if not years and not TEMPORAL_WORDS.search(query):
+        return None
+    return datetime.date(min(years), 1, 1) if years else datetime.date.min
+
+def timeline(cursor, section_keys, start, target_date):
+    # szakaszkulcs -> szöveg: a STATES_AMOUNT-értékek változásai a kész futásokon áte
+    if not section_keys:
+        return {}
+    cursor.execute("""
+        SELECT snapshot_date FROM kg_runs WHERE status = 'ready'
+          AND snapshot_date >= COALESCE((SELECT max(snapshot_date) FROM kg_runs
+                                         WHERE status = 'ready' AND snapshot_date <= %(s)s), '-infinity')
+        ORDER BY snapshot_date;
+    """, {"s": start})
+    dates = sorted({d for (d,) in cursor.fetchall()})
+    if not dates:
+        return {}
+    cursor.execute("""
+        SELECT DISTINCT ON (r.snapshot_date, s.node_key, d.node_key)
+               r.snapshot_date, s.node_key, d.node_key, d.label, e.evidence
+        FROM kg_edges e
+        JOIN kg_runs r ON r.id = e.run_id AND r.status = 'ready'
+        JOIN kg_nodes s ON s.id = e.src_node_id
+        JOIN kg_nodes d ON d.id = e.dst_node_id
+        WHERE e.edge_type = 'STATES_AMOUNT' AND s.node_key = ANY(%(k)s) AND r.snapshot_date >= %(d0)s
+        ORDER BY r.snapshot_date, s.node_key, d.node_key, r.id DESC, e.id;
+    """, {"k": list(section_keys), "d0": dates[0]})
+    state = defaultdict(lambda: defaultdict(dict))      # szakasz -> dátum -> érték -> (címke, evidence)
+    for d, sk, ak, label, ev in cursor.fetchall():
+        state[sk][d][ak] = (label, ev)
+    out = {}
+    for sk in section_keys:
+        steps, prev = [], None
+        for d in dates:
+            cur = state[sk].get(d, {})
+            if prev is None and not cur:
+                continue                                # a szakasz még nem létezett
+            if prev is None or set(cur) != set(prev):
+                steps.append((d, cur, [cur[a] for a in sorted(cur) if prev is None or a not in prev]))
+            prev = cur
+        if len(steps) < 2:
+            continue
+        lines = []
+        for d, cur, new in steps:
+            vals = ", ".join(cur[a][0] for a in sorted(cur, key=lambda a: float(a.rsplit(":", 1)[1]))) or "nincs érték"
+            note = " (a kérdés dátumán még nem hatályos)" if d > target_date else ""
+            evs = list(dict.fromkeys(ev for _, ev in new if ev))
+            lines.append(f"{d:%Y.%m.%d}-tól{note}: {vals}" + "".join(f" — „{ev}”" for ev in evs))
+        out[sk] = "\n".join(lines)
+    return out
+
 def _split_key(section_key):
     _, topic, num = section_key.split(":", 2)
     return topic, num
@@ -375,7 +524,11 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
 
     # 2. jelöltek
     seed_keys = [f"section:{idx.topic_of_name[row[0]]}:{row[3]}" for row in seeds if row[0] in idx.topic_of_name]
-    candidates, secondary, scanned = idx.expand(seed_keys, linked, types, cites=switches["cites"])
+    candidates, secondary, scanned, cite_units = idx.expand(seed_keys, linked, types, cites=switches["cites"], community=switches["community"])
+    stats["community"] = (any(n.get("community") is not None for n in idx.nodes.values())
+                          if switches["community"] else None)
+    if not switches["cite_units"]:
+        cite_units = {}
     if topic:
         candidates = [c for c in candidates if lx.key_topic(c[0]) == topic]
     stats.update(edges_scanned=scanned, neighbours_found=len(candidates))
@@ -399,6 +552,9 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     want |= {(lx.key_topic(ck), def_sec) for ck, def_sec, _ in defs}
     want |= {_split_key(s) for s, _ in facts}
     want |= {_split_key(r["section"]) for r in rels}
+    start = temporal_start(query) if switches["timeline"] else None
+    tl_keys = list(dict.fromkeys(seed_keys + [s for s, _, _ in top])) if start else []
+    want |= {_split_key(s) for s in tl_keys}
     versions = _section_versions(cursor, sorted(want), target_date)
 
     rows, used, kept, dangling = [], 0, 0, 0
@@ -418,6 +574,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
 
     main_budget = char_budget - aux_budget
     status = {}                     # a jelöltek sorsa a statsba
+    cite_hit = {}                   # CITES-jelölt: a hivatkozott egység chunkja került-e a kontextusba
     for sk, sc, why in top:
         key = _split_key(sk)
         v = versions.get(key)
@@ -425,7 +582,10 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
             dangling += 1
             status[sk] = "dangling"
             continue
-        chunk = _best_chunk(cursor, v[0], query_embedding)
+        units = cite_units.get(sk)
+        cited = _cited_chunk(cursor, v[0], units, query_embedding) if units else None
+        cite_hit[sk] = cited is not None
+        chunk = cited or _best_chunk(cursor, v[0], query_embedding)
         if not chunk:
             status[sk] = "no_chunk"
         elif emit(key, chunk, main_budget):
@@ -434,8 +594,20 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         else:
             status[sk] = "budget"
 
-    # a statsban a kontextusba került sorok száma szerepel
+    # a statsban a kontextusba került sorok száma 
     limit = used + aux_budget
+    # időbeli kérdésnél a változási blokk az elsőbbségi kiegészítő sor
+    tl_keys = [s for s in tl_keys if s in seed_set or status.get(s) == "kept"]
+    tl = timeline(cursor, tl_keys, start, target_date) if tl_keys else {}
+    tl_kept = []
+    for sk in tl_keys:
+        if sk in tl and len(tl_kept) < KG_TIMELINE_SECTIONS:
+            key = _split_key(sk)
+            v = versions.get(key)
+            head = f"[Időbeli változás] {v[1] if v else lx.key_topic(sk)} {key[1]} számszerű értékei a gráf időbeli futásai szerint:\n"
+            if emit(key, head + tl[sk], limit):
+                tl_kept.append(sk)
+    stats["timeline"] = ({"start": str(start), "with_changes": sorted(tl), "kept": tl_kept} if start else None)
     n_defs = sum(emit((lx.key_topic(ck), def_sec), text, limit) for ck, def_sec, text in defs)
     n_facts = sum(emit(_split_key(sk), text, limit) for sk, text in facts)
     by_sec = defaultdict(list)
@@ -466,7 +638,9 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     stats.update(used=bool(rows), fallback_rerank=not rows, neighbours_kept=kept,
                  definitions=n_defs, facts=n_facts, relations=n_rels, aux_rows=n_defs + n_facts,
                  chars_used=used, dangling=dangling,
-                 candidates=[{"section": s, "score": sc, "why": w[:4], "status": status.get(s, "rank")}
+                 candidates=[{"section": s, "score": sc, "why": w[:4], "status": status.get(s, "rank"),
+                              **({"cite_units": cite_units[s], "cite_unit_hit": cite_hit.get(s, False)}
+                                 if s in cite_units else {})}
                              for s, sc, w in candidates],
                  relation_candidates=[{k: r[k] for k in ("pair", "type", "in_network", "section", "status")}
                                       for r in rel_ranked])

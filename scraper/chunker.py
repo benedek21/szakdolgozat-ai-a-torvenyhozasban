@@ -5,9 +5,18 @@ from main import session, VERSION_DATES, CURRENT_FILTER
 # az EDA notebook alapján meghatározott chunk méret
 CHUNK_SIZE_LIMIT = 1600
 
+# bekezdés-kezdet: mondatvég után álló "(n)" / "(na)" jel, amelyet nem kisbetűs szó követ a szövegközi hivatkozás ("a (3) és (4) bekezdésben") nem bekezdés-kezdet
+_PARA_SPLIT = re.compile(r'(?<=[.:;!?] )(?=\(\d+[a-z]?\) (?![a-záéíóöőúüű]))')
+# pont-kezdet: felsorolás eleme (":", ";", ",", "–" után, a felsorolás utolsó elemeként ", és" / "; valamint"
+# stb. után, a felsorolás első eleme ("a)", "ga)") írásjel nélkül is: "…, ha a) …"); nem az, ha a jelet csak további
+# pontjelek és kötőszavak követik a "pont" szóig ("a 71. § (1) bekezdés a) vagy b) pontja")
+_POINT_SPLIT = re.compile(
+    r'(?:(?<=[:;,–] )|(?<=[,;] és )|(?<=[,;] vagy )|(?<=[,;] illetve )|(?<=[,;] valamint )|(?<=\w )(?=[a-z]?a\) ))'
+    r'(?=[a-z]{1,2}\) (?!(?:(?:[a-z]{1,2}\)|és|vagy|illetve|valamint|[,–-])\s*)*(?:pont|alpont)))')
+
 def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
-    # 1. Bekezdések (pl. "(1)", "(2)") azonosítása és vágása a jogi struktúra szerint
-    paragraphs = re.split(r'(?=\(\d+\)\s)', text)
+    # 1. Bekezdések (pl. "(1)", "(2)", "(1a)") azonosítása és vágása a jogi struktúra szerint
+    paragraphs = _PARA_SPLIT.split(text)
     chunks = []
 
     for para in paragraphs:
@@ -16,7 +25,7 @@ def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
             continue
 
         # 2. Alpontok (pl. "a)", "b)") vágása a bekezdésen belül
-        points = re.split(r'(?=\b[a-z]{1,2}\)\s)', para)
+        points = _POINT_SPLIT.split(para)
         parent_context = points[0].strip()
 
         if len(points) == 1:

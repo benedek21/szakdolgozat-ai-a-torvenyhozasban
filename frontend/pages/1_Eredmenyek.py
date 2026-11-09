@@ -10,10 +10,14 @@ import streamlit as st
 
 st.set_page_config(page_title="Mérési eredmények · Jog(A)I", page_icon="§", layout="wide")
 
-REPORT = Path("/app/embedder/eval_out_ctxv1/report.json")
+EVAL_DIR = Path("/app/embedder/eval_out_vegleges_v2")
+REPORT = EVAL_DIR / "report.json"
+SCORES = EVAL_DIR / "scores.json"     # a bíró és az NLI-módszer neve ennek a metájában van
 MODES = {"rerank": "Rerank (alap)", "rerank_matched/kg": "Rerank, KG-méretű kontextus",
-         "graphrag": "GraphRAG (hivatkozási gráf)", "kg/full": "Tudásgráf (kg)"}
+         "graphrag": "Hivatkozási gráf", "kg/full": "Tudásgráf (kg)"}
 TYPES = {"ÖSSZES": "Összes kérdés", "multi_section": "Több szakaszos kérdések", "single_section": "Egy szakaszos kérdések"}
+# a döntés típusa lehet a paired_stats időbeli bontása is (a summaryben nincs ilyen kulcs, ezért nem választható)
+DEC_TYPES = {**TYPES, "nem_időbeli": "nem időbeli kérdések", "időbeli": "időbeli kérdések"}
 RETRIEVAL_COLS = {"recall@5": "Recall@5", "recall@ctx": "Recall@ctx", "ndcg@10": "nDCG@10", "mrr": "MRR",
                   "context_chars": "Kontextus (kar.)", "relevant_per_1k": "Releváns / 1000 kar."}
 TRIAD_COLS = {"context_relevance": "Context Rel.", "groundedness": "Groundedness", "answer_relevance": "Answer Rel."}
@@ -37,6 +41,8 @@ COL_HELP = {
                     "zajos, a kérdéstől elkalandozó kontextusra utal.",
     "Groundedness": "NLI-modell (mDeBERTa) pontja 0–1: a válasz állításainak mekkora része következik a kontextusból. "
                     "Alacsony érték = a válasz a forrásokon kívüli állításokat tartalmaz (hallucináció kockázata).",
+    "Helyesség": "A számszerű várt válaszú kérdéseken: a válaszban szerepel-e a helyes érték (minden várt "
+                 "értékcsoportból egy), 0–1. A többi kérdésen nincs ilyen pont.",
     "Answer Rel.": "LLM-bíró pontja 0–1: mennyire válaszol a generált szöveg a feltett kérdésre. A helyességet nem "
                    "méri, csak a kérdéshez illeszkedést.",
 }
@@ -107,9 +113,13 @@ if not REPORT.exists():
 
 report = load_report(REPORT.stat().st_mtime)
 meta, summary, paired = report["meta"], report["summary"], report["paired"]
+scores_meta = json.loads(SCORES.read_text(encoding="utf-8")).get("meta", {}) if SCORES.exists() else {}
 
 st.title("Mérési eredmények")
 reps = meta.get("repeats") or 1
+st.caption(f"Mérés: `{EVAL_DIR.name}` · {meta.get('question_count')} kérdés × {reps} ismétlés · "
+           f"reranker: {meta.get('rerank_model')} · generátor: {meta.get('generator_model')} · "
+           f"bíró: {scores_meta.get('judge_model', '–')} · groundedness: {scores_meta.get('groundedness_method', '–')}")
 
 c1, c2 = st.columns([1, 3])
 qtype = c1.selectbox("Kérdéstípus", list(TYPES), format_func=TYPES.get)
@@ -123,6 +133,7 @@ def row(mode, qtype):
     out = {"Mód": MODES[mode], "n": s["n"]}
     out.update({lbl: r.get(k) for k, lbl in RETRIEVAL_COLS.items()})
     out.update({lbl: t.get(k) for k, lbl in TRIAD_COLS.items()})
+    out["Helyesség"] = s.get("correct")
     return out
 
 
@@ -172,12 +183,15 @@ st.subheader("A fő állítás döntése")
 if dec:
     st.markdown(
         f"**Állítás:** a tudásgráf jobb szakaszokat választ, mint az azonos méretű rerank-kontextus "
-        f"({TYPES.get(dec['type'], dec['type'])}, `{dec['pair']}`).\n\n"
+        f"({DEC_TYPES.get(dec['type'], dec['type'])}, `{dec['pair']}`).\n\n"
         "A gráfos módok több szöveget adnak a generátornak, ezért több releváns szakaszt akkor is behozhatnak, ha a gráf "
         "maga nem segít. A tisztességes összevetés ezért nem a sima rerank, hanem az a rerank, amelyet kérdésenként "
-        "pontosan akkora karakterkeretig töltünk fel, amekkorát a tudásgráf használt. A teszt a több szakaszos "
-        "kérdéseken fut, mert csak ott van mit a gráfnak hozzátennie: az egy szakaszos kérdéseket a keresés "
-        "egyedül is megoldja. Két előre rögzített metrikát nézünk: **behoz-e több releváns szakaszt** (recall@ctx), "
+        "pontosan akkora karakterkeretig töltünk fel, amekkorát a tudásgráf használt. "
+        + ("A teszt a több szakaszos kérdéseken fut, mert csak ott van mit a gráfnak hozzátennie: az egy szakaszos "
+           "kérdéseket a keresés egyedül is megoldja. " if dec["type"] == "multi_section" else
+           "A teszt az időbeli kérdések nélkül fut: ezek egy korábbi hatályállapotra kérdeznek, a mérés viszont a mai "
+           "állapotban keres, a korábbi számértékeket csak a kg időbeli blokkja hozza (lásd lent), a rerank nem. " if dec["type"] == "nem_időbeli" else "")
+        + "Két előre rögzített metrikát nézünk: **behoz-e több releváns szakaszt** (recall@ctx), "
         "és **jobb sorrendbe teszi-e őket** (nDCG@10).")
     won = [t["metric"] for t in dec["tests"] if t["verdict"] == "a KG jobban választ"]
     lost = [t["metric"] for t in dec["tests"] if t["metric"] not in won]
@@ -263,6 +277,35 @@ with st.expander("Páros tesztek (feltáró és triád)"):
                  "wilcoxon_p", "wilcoxon_p_holm_table", "wins", "losses", "ties"]]
         st.dataframe(pt.style.format(precision=3, na_rep="–"), use_container_width=True, hide_index=True,
                      column_config={c: st.column_config.Column(help=h) for c, h in PAIRED_HELP.items()})
+
+CATS = {"fact": "Tény (számszerű vagy szabály)", "chain": "Lánc (több szakasz)", "definition": "Definíció",
+        "list": "Felsorolás", "temporal": "Időbeli (korábbi hatályállapot)"}
+with st.expander("Kategóriánként (feltáró, kis elemszám)"):
+    crow = [{"Kategória": cname, "Mód": MODES[mode], "n": s["n"], "Recall@ctx": s["retrieval"].get("recall@ctx"),
+             "nDCG@10": s["retrieval"].get("ndcg@10"), "Helyesség": s.get("correct"),
+             "Groundedness": (s.get("triad") or {}).get("groundedness")}
+            for cat, cname in CATS.items() for mode in MODES if (s := summary.get(f"cat:{cat}|{mode}"))]
+    if crow:
+        st.dataframe(pd.DataFrame(crow).style.format(precision=3, na_rep="–"), use_container_width=True,
+                     hide_index=True)
+    st.caption("Az időbeli kérdések a mai hatályállapotban futnak, a régi szövegverziót egyik mód sem látja. A kg "
+               "időbeli változási blokkja a gráf korábbi futásaiban tárolt számértékeket teszi a kontextusba. "
+               "5 kérdés: bemutatás, nem statisztikai állítás.")
+
+ABLATION = EVAL_DIR / "retrieval_report.json"
+if ABLATION.exists():
+    with st.expander("A tudásgráf rétegei (abláció, csak visszakeresés)"):
+        abl = json.loads(ABLATION.read_text(encoding="utf-8"))["summary"]
+        arow = [{"Változat": k.split("|", 1)[1], **{lbl: v["retrieval"].get(m) for m, lbl in RETRIEVAL_COLS.items()}}
+                for k, v in abl.items() if k.startswith(f"{qtype}|kg/")]
+        if arow:
+            st.dataframe(pd.DataFrame(arow).set_index("Változat").style.format(precision=3, na_rep="–"),
+                         use_container_width=True)
+        st.caption("A `full` az összes réteggel; a többi egy-egy réteget kapcsol ki (no_related: együttes előfordulási "
+                   "élek, no_typed: típusos élek, no_concept_edges: minden fogalom–fogalom él, no_vector: vektoros "
+                   "fogalomillesztés, no_cites: hivatkozási élek, no_cite_units: a hivatkozott bekezdés/pont chunkja helyett a "
+                   "kérdéshez legközelebbi chunk, "
+                   "no_timeline: időbeli változási blokk nélkül, community_v1–v3: Leiden-közösségek mint jelöltforrás, alapból ki; no_community: a régi mérésekben a v1 nélküli `full`). A súlyok előre rögzítettek, a mérés után nem hangoltuk őket.")
 
 st.subheader("A hivatkozási gráf időben")
 gm = load_graph_series()

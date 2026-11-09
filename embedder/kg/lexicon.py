@@ -12,7 +12,7 @@ _STEMMER = snowballstemmer.stemmer("hungarian")
 LETTERS = "A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű"
 TOKEN_RE = re.compile(rf"[0-9{LETTERS}]+(?:-[0-9{LETTERS}]+)*")
 
-# szakaszcímek, amelyek nem fogalmak (de új alcímet nyitnak)
+# szakaszcímek, amelyek nem fogalmak
 GENERIC_TITLES = {
     "általános szabály", "általános szabályok", "különös szabály", "különös szabályok",
     "bevezető rendelkezés", "bevezető rendelkezések", "fogalommeghatározások",
@@ -64,7 +64,6 @@ class ConceptMatcher:
 
     def __init__(self, concepts, case_sensitive=()):
         # case_sensitive: tulajdonnév-jellegű egyszavas fogalmak kulcsai ("Közösség" = EU),
-        # ezek a szövegben csak nagy kezdőbetűvel illeszkednek ("tulajdonostársak közössége" nem)
         self._index = defaultdict(list)
         self._case_sensitive = set(case_sensitive)
         self._labels = {}
@@ -105,16 +104,13 @@ class ConceptMatcher:
                     out.append((ms[i].start(), ms[i + n - 1].end(), key))
         return out
 
-
-# Az arány a korpuszban kétcsúcsú: a köznévi fogalmak 0–11%, a tulajdonnevek 86–100% (a "Közösség"
-# a köznévi "együttműködő közösség", "közössége" alakok miatt nem 100%). A határ a kettő között: többség.
 PROPER_MIN_SHARE = 0.5           # mondat belsejében többségében nagybetűs ...
 PROPER_MIN_COUNT = 5             # ... legalább ennyi előfordulásból
 
 _MID_SENTENCE_RE = re.compile(rf"[{LETTERS},]\s+$")
 
 def _i_adjective(word, term, label):
-    # a tulajdonnévből -i képzővel alkotott melléknevet kisbetűvel kell írni
+    # a tulajdonnévből -i képzővel alkotott melléknevek kisbetűvel
     return label.casefold() == term and word.casefold().startswith(term + "i")
 
 def proper_noun_concepts(concepts, texts):
@@ -136,14 +132,14 @@ def proper_noun_concepts(concepts, texts):
                     continue
                 upper = m.group(0)[:1].isupper()
                 if not upper and _i_adjective(m.group(0), term, label):
-                    continue                 # a kisbetűs -i képzős alak nem dönt
+                    continue                 # a kisbetűs -i képzős alak nem számít
                 counts[key][0] += upper
                 counts[key][1] += 1
     return {k: (u, n) for k, (u, n) in counts.items()
             if n >= PROPER_MIN_COUNT and u / n >= PROPER_MIN_SHARE}
 
 _NUM_START_RE = re.compile(r"(?:(?<=[\s;.,])|^)(\d{1,3})(?:/([A-Z]))?\.")
-# a fogalom nem nyúlhat át a következő sorszámon ("... támogatás. 41.Mezőgazdasági ...")
+# a fogalom nem nyúlhat át a következő sorszámon
 _NUM_TERM_RE = re.compile(
     rf"\s*(?:[a-z]\)\s*)?([{LETTERS}(](?:(?!\.\s*\d)[^:;§\n]){{0,110}}?):\s"
 )
@@ -337,3 +333,55 @@ def law_wide_concepts(nodes, topic):
 
 def matcher_from_nodes(items, nodes):
     return ConceptMatcher(items, {k for k, _ in items if nodes[k]["props"].get("case_sensitive")})
+
+
+
+# a CITES él célegységei: a forrásszakasz szövegében a célszakaszra mutató hivatkozások bekezdése és pontja
+_CITE_FOOTNOTE_BLOCK = re.compile(r"\s\d+A\s+(?=.{0,80}(?:\d{4}\.\s*évi|\d{4}\s*:|törvénnyel|törvény\b))")
+_CITE_FOOTNOTE_PAREN = re.compile(r"(\(\d+\))\d+")
+# a nagybetűs rövidített törvénynév külső jogszabály
+_CITE_EXTERNAL = re.compile(r"\d{4}\s*:\s*[IVXLCDM]+|\d{4}\.\s*évi|Vámkódex|\bcikk\b|(?-i:\b[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{1,4}\.\s*\d)",
+                            re.IGNORECASE)
+_CITE_CROSS = [(re.compile(r"\báfa\s+tv\.?", re.I), "AFA"), (re.compile(r"általános\s+forgalmi\s+adó", re.I), "AFA"),
+               (re.compile(r"\bszja\s+tv\.?", re.I), "SZJA"), (re.compile(r"személyi\s+jövedelemadó", re.I), "SZJA")]
+_CITE_SEP = r"\s*(?:,|és|vagy|illetve|[–-])\s*"
+_CITE_TAIL = re.compile(
+    rf"\s*(?:(?P<paras>\(\d+[a-z]?\)(?:{_CITE_SEP}\(\d+[a-z]?\))*)\s*bekezdés\w*)?"
+    rf"\s*(?:(?P<pts>[a-z]{{1,2}}\)(?:{_CITE_SEP}[a-z]{{1,2}}\))*)\s*pont\w*)?"
+    rf"\s*(?:(?P<subs>[a-z]{{2}}\)(?:{_CITE_SEP}[a-z]{{2}}\))*)\s*alpont\w*)?")
+
+def _cite_items(group, pattern):
+    # "(1) és (3)" -> ["1", "3"]; "a)–c)" -> ["a", "b", "c"] 
+    items = re.findall(pattern, group or "")
+    out = []
+    for i, it in enumerate(items):
+        out.append(it)
+        if i + 1 < len(items) and len(it) == 1 and len(items[i + 1]) == 1 and re.search(
+                rf"{re.escape(it)}\)\s*[–-]\s*{re.escape(items[i + 1])}\)", group):
+            out += [chr(c) for c in range(ord(it) + 1, ord(items[i + 1]))]
+    return out
+
+def citation_targets(text, dst_section_number, src_topic, dst_topic):
+    # A célszakasz hivatkozott egységei a forrásszakasz szövegében, előfordulási sorrendben, ismétlés nélkül
+    m = _CITE_FOOTNOTE_BLOCK.search(text or "")
+    text = _CITE_FOOTNOTE_PAREN.sub(r"\1", (text or "")[:m.start()] if m else (text or ""))
+    num = dst_section_number.replace(". §", "").strip()
+    out = []
+    for hit in re.finditer(rf"(?<![\d/])(?<![\d][–-]){re.escape(num)}\.\s*§", text):
+        window = text[max(0, hit.start() - 40):hit.start()]
+        if _CITE_EXTERNAL.search(window) or re.search(r"\d\s*[–-]\s*$", window):
+            continue
+        cross, pat = next(((t, p.pattern) for p, t in _CITE_CROSS if p.search(window)), (None, ""))
+        # a törvény magára "e törvény"-ként hivatkozik: a saját rövidítése
+        if cross == src_topic and "tv" in pat:
+            continue
+        ref_topic = cross or src_topic
+        if ref_topic != dst_topic:
+            continue
+        tail = _CITE_TAIL.match(text, hit.end())
+        paras = _cite_items(tail.group("paras"), r"\((\d+[a-z]?)\)")
+        pts = _cite_items(tail.group("subs"), r"([a-z]{2})\)") or _cite_items(tail.group("pts"), r"([a-z]{1,2})\)")
+        units = ([f"({p}) {x})" for p in paras for x in pts] if paras and pts else
+                 [f"({p})" for p in paras] if paras else [f"{x})" for x in pts])
+        out += [u for u in units if u not in out]
+    return out

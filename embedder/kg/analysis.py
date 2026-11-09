@@ -8,6 +8,8 @@ import statistics
 from collections import Counter
 
 import networkx as nx
+import igraph as ig
+import leidenalg
 
 sys.path.insert(0, "/app")
 
@@ -19,6 +21,7 @@ ANALYSIS_EDGE_TYPES = {"MENTIONS", "ABOUT", "DEFINES", "DEFINED_USING", "SAME_TE
 ANALYSIS_NODE_TYPES = {"section", "concept", "external_act"}  
 CONCEPT_GRAPH_EDGE_TYPES = {"DEFINED_USING", "SAME_TERM"} | kg_search.CONCEPT_EDGE_TYPES
 TOP_N = 15
+LEIDEN_SEED = 42
 
 
 def to_digraph(idx, edge_types=None):
@@ -76,7 +79,7 @@ def concept_report(idx, drop_hubs=False):
     }
 
 def section_components(idx, via):
-    # a szakaszok összefüggősége: csak hivatkozással, ill. hivatkozás + közös fogalom révén
+    # a szakaszok összefüggősége: csak hivatkozással, hivatkozás + közös fogalom 
     g = nx.Graph()
     sections = [k for k, n in idx.nodes.items() if n["type"] == "section"]
     g.add_nodes_from(sections)
@@ -95,6 +98,108 @@ def section_components(idx, via):
     return {"components": len(comps), "isolated_sections": isolated,
             "largest": max(len(c) for c in comps), "components_spanning_both_laws": cross}
 
+def community_graph(idx):
+    keep = lambda k: idx.nodes[k]["type"] in ANALYSIS_NODE_TYPES and not (
+        idx.nodes[k]["type"] == "concept" and idx._too_generic(k))
+    g = nx.Graph()
+    g.add_nodes_from(sorted(k for k in idx.nodes if keep(k)))
+    for src in sorted(idx.out):
+        for e in idx.out[src]:
+            a, b = src, e["dst"]
+            if e["method"] == "structure" or a == b or a not in g or b not in g:
+                continue
+            if e["type"] not in ANALYSIS_EDGE_TYPES and not kg_search.is_concept_edge(e, idx.nodes):
+                continue
+            g.add_edge(a, b, weight=g[a][b]["weight"] + 1.0 if g.has_edge(a, b) else 1.0)
+    return g
+
+def leiden(g, initial=None):
+    # node_key -> közösség
+    nodes = sorted(g.nodes)
+    pos = {n: i for i, n in enumerate(nodes)}
+    edges = sorted((min(pos[a], pos[b]), max(pos[a], pos[b]), d["weight"]) for a, b, d in g.edges(data=True))
+    h = ig.Graph(n=len(nodes), edges=[(a, b) for a, b, _w in edges])
+    h.es["weight"] = [w for _a, _b, w in edges]
+    init = None
+    if initial:
+        initial, nxt = dict(initial), max(initial.values(), default=-1) + 1
+        for n in nodes:
+            if n not in initial:
+                initial[n], nxt = nxt, nxt + 1
+        init = [initial[n] for n in nodes]
+    part = leidenalg.find_partition(h, leidenalg.ModularityVertexPartition, weights="weight",
+                                    initial_membership=init, n_iterations=-1, seed=LEIDEN_SEED)
+    return {n: part.membership[i] for i, n in enumerate(nodes)}, part.modularity
+
+def _compare(m1, m2, keys):
+    # NMI és korrigált Rand a közös csúcsokon
+    keys = sorted(keys)
+    if len(keys) < 2:
+        return None
+    ids = lambda m: [{v: i for i, v in enumerate(sorted({m[k] for k in keys}, key=str))}[m[k]] for k in keys]
+    a, b = ids(m1), ids(m2)
+    return {"n": len(keys), "nmi": round(ig.compare_communities(a, b, method="nmi"), 4),
+            "ari": round(ig.compare_communities(a, b, method="adjusted_rand"), 4)}
+
+def chapter_of(idx):
+    # szakasz -> közvetlen szülő a PART_OF él szerint
+    return {k: next((e["dst"] for e in idx.out[k] if e["type"] == "PART_OF"), lx.key_topic(k))
+            for k, n in idx.nodes.items() if n["type"] == "section"}
+
+def community_report(idx, g, membership, modularity):
+    linked = {n for n in g.nodes if g.degree(n)}
+    comms = {}
+    for n in sorted(linked):
+        comms.setdefault(membership[n], []).append(n)
+    big = sorted(comms.values(), key=lambda c: (-len(c), c[0]))
+    wdeg = dict(g.degree(weight="weight"))
+    label = lambda n: idx.nodes[n]["label"]
+    top = [{"size": len(c), "sections": sum(idx.nodes[n]["type"] == "section" for n in c),
+            "laws": sorted({lx.key_topic(n) for n in c if idx.nodes[n]["type"] != "external_act"}),
+            "top_concepts": [label(n) for n in sorted((n for n in c if idx.nodes[n]["type"] == "concept"),
+                                                      key=lambda n: (-wdeg[n], n))[:5]]}
+           for c in big[:10]]
+    chap = chapter_of(idx)
+    return {"graph_nodes": g.number_of_nodes(), "graph_edges": g.number_of_edges(), "linked_nodes": len(linked),
+            "communities": len(big), "communities_gt1": sum(len(c) > 1 for c in big),
+            "modularity": round(modularity, 4), "largest": [len(c) for c in big[:10]],
+            "vs_chapters": _compare(membership, chap, linked & set(chap)), "top": top}
+
+def run_leiden(idx):
+    g = community_graph(idx)
+    membership, q = leiden(g)
+    assert leiden(g)[0] == membership, "a Leiden nem determinisztikus"
+    return membership, community_report(idx, g, membership, q)
+
+def history(cur):
+    cur.execute("SELECT id, snapshot_date FROM kg_runs WHERE status = 'ready' ORDER BY snapshot_date, id;")
+    runs = cur.fetchall()
+    graphs, union = [], nx.Graph()
+    for run_id, snap in runs:
+        idx = kg_search.load_index(cur, run_id, snap)
+        g = community_graph(idx)
+        graphs.append((run_id, snap, g, chapter_of(idx)))
+        union.add_nodes_from(g.nodes)
+        for a, b, d in g.edges(data=True):
+            union.add_edge(a, b, weight=max(d["weight"], union[a][b]["weight"]) if union.has_edge(a, b) else d["weight"])
+    union_m, _q = leiden(union)
+    rows, prev_warm, prev_cold, prev_linked = [], None, None, set()
+    for run_id, snap, g, chap in graphs:
+        warm, q = leiden(g, prev_warm)
+        cold, _qc = leiden(g)
+        linked = {n for n in g.nodes if g.degree(n)}
+        common = linked & prev_linked
+        rows.append({"run_id": run_id, "snapshot": str(snap), "nodes": len(linked), "edges": g.number_of_edges(),
+                     "communities_gt1": sum(c > 1 for c in Counter(warm[n] for n in linked).values()),
+                     "modularity_warm": round(q, 4),
+                     "warm_vs_prev": _compare(warm, prev_warm, common) if prev_warm else None,
+                     "cold_vs_prev": _compare(cold, prev_cold, common) if prev_cold else None,
+                     "warm_vs_union": _compare(warm, union_m, linked),
+                     "warm_vs_chapters": _compare(warm, chap, linked & set(chap))})
+        prev_warm, prev_cold, prev_linked = warm, cold, linked
+    return {"runs": len(runs), "union_nodes": union.number_of_nodes(), "union_edges": union.number_of_edges(),
+            "snapshots": rows}
+
 def analyse(idx):
     g = to_digraph(idx, ANALYSIS_EDGE_TYPES)
     pr = nx.pagerank(g, alpha=0.85, weight="weight")
@@ -104,8 +209,10 @@ def analyse(idx):
     for i, comp in enumerate(sorted(nx.weakly_connected_components(g), key=lambda c: (-len(c), min(c)))):
         for n in comp:
             comp_id[n] = i
+    community, communities = run_leiden(idx)
     metrics = {n: {"degree": ug.degree(n), "in_degree": g.in_degree(n), "out_degree": g.out_degree(n),
-                   "pagerank": pr.get(n, 0.0), "betweenness": bt.get(n, 0.0), "component_id": comp_id[n]}
+                   "pagerank": pr.get(n, 0.0), "betweenness": bt.get(n, 0.0), "component_id": comp_id[n],
+                   "community_id": community.get(n)}
                for n in g.nodes}
 
     concepts = [n for n in g.nodes if idx.nodes[n]["type"] == "concept"]
@@ -121,6 +228,7 @@ def analyse(idx):
         "section_connectivity_kg": section_components(idx, "kg"),
         "concept_graph": concept_report(idx),
         "concept_graph_without_hubs": concept_report(idx, drop_hubs=True),
+        "leiden": communities,
     }
     return metrics, report
 
@@ -128,12 +236,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-id", type=int, default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--history", action="store_true", help="Leiden minden kész futáson (warm start), csak olvas")
     args = ap.parse_args()
 
     import psycopg2
     from psycopg2.extras import execute_values
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
+    if args.history:
+        print(json.dumps(history(cur), ensure_ascii=False, indent=2))
+        return
     run_id, snapshot = kg_search.resolve_run(cur, args.run_id)
     idx = kg_search.load_index(cur, run_id, snapshot)
     metrics, report = analyse(idx)
@@ -144,9 +256,10 @@ def main():
     id_of = dict(cur.fetchall())
     cur.execute("DELETE FROM kg_node_metrics WHERE run_id = %s;", (run_id,))
     execute_values(cur, """
-        INSERT INTO kg_node_metrics (run_id, node_id, degree, in_degree, out_degree, pagerank, betweenness, component_id)
+        INSERT INTO kg_node_metrics (run_id, node_id, degree, in_degree, out_degree, pagerank, betweenness, component_id,
+                                     community_id)
         VALUES %s;""", [(run_id, id_of[k], m["degree"], m["in_degree"], m["out_degree"], m["pagerank"],
-                         m["betweenness"], m["component_id"]) for k, m in sorted(metrics.items())])
+                         m["betweenness"], m["component_id"], m["community_id"]) for k, m in sorted(metrics.items())])
     conn.commit()
     cur.close()
     conn.close()

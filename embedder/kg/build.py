@@ -17,13 +17,13 @@ from kg import lexicon as lx
 from kg import patterns as kp
 from kg import cooccur as kc
 
-BUILDER_VERSION = "kg-det-v4"
+BUILDER_VERSION = "kg-det-v6"       # v6: targets alpontra, külső rövidített törvénynév kizárva; v5: CITES properties.targets
 DB_URL = os.getenv("DATABASE_URL")
 
 MAX_DEFINITION_CHARS = 1500
 CHAPTER_ABOUT_WEIGHT = 0.3       # a fejezetcím gyengébb téma-jel, mint a § feletti alcím
 MAX_EVIDENCE_CHARS = kp.EVIDENCE_CHARS
-AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg↔fogalom él csak kellően specifikus fogalomra
+AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg <-> fogalom él csak kellően specifikus fogalomra
 VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"   
 
 
@@ -61,7 +61,6 @@ def load_sections_db(cur, snapshot_date):
     return [dict(zip(_COLS, row)) for row in cur.fetchall()]
 
 def load_citations_db(cur, snapshot_date):
-    # a meglévő hivatkozási gráf élei: a KG-ben CITES éltípus lesz
     cur.execute("""
         SELECT sr.law_id, sr.src_section_number, COALESCE(lt.id, sr.law_id), sr.dst_section_number, count(*)
         FROM section_references sr
@@ -174,7 +173,7 @@ class KGBuilder:
                       valid_from=str(s["valid_from"]) if s.get("valid_from") else None,
                       definition_section=lx.is_definition_section(s["content"] or "") or None)
             self.edge(sk, parent, "PART_OF", "structure")
-            # a fejezetcím ("ALANYI ADÓMENTESSÉG") téma-fogalom; az eljárási/záró fejezetek kihagyása
+            # a fejezetcím
             ct = (s.get("chapter_title") or "").strip()
             if ct and "rendelkezés" not in ct.casefold() and ct.casefold() not in lx.GENERIC_TITLES:
                 label = ct[:1].upper() + ct[1:].lower() if ct.isupper() else ct
@@ -315,6 +314,7 @@ class KGBuilder:
 
     def _citations(self, sections, citations):
         topic_of = {s["law_id"]: s["topic"] for s in sections}
+        content = {(s["law_id"], s["section_number"]): s["content"] or "" for s in sections}
         missing = 0
         for law_id, src, dst_law, dst, cnt in citations:
             sk = self.section_key(topic_of.get(law_id), src)
@@ -322,7 +322,10 @@ class KGBuilder:
             if sk not in self.nodes or dk not in self.nodes:
                 missing += 1          # dangling él (J6): a KG-be nem kerül be
                 continue
-            self.edge(sk, dk, "CITES", "citation", weight=float(cnt), source=(law_id, src))
+            # a hivatkozott bekezdés/pont a forrásszakasz szövegéből
+            targets = lx.citation_targets(content.get((law_id, src), ""), dst, topic_of.get(law_id), topic_of.get(dst_law))
+            self.edge(sk, dk, "CITES", "citation", weight=float(cnt), source=(law_id, src),
+                      **({"targets": targets} if targets else {}))
         self.dangling_citations = missing
 
     def _amounts(self, by_law):

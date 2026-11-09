@@ -33,7 +33,7 @@ def recall_at_k(ranked, relevant, k):
     return len(set(ranked[:k]) & relevant) / len(relevant)
 
 def precision_at_k(ranked, relevant, k):
-    # a RAGAS Context Precision determinisztikus megfelelője: a top-k hányad része releváns
+    # a RAGAS Context Precision determinisztikus megfelelője - a top-k hányad része releváns
     window = ranked[:k]
     if not window:
         return 0.0
@@ -59,8 +59,6 @@ def ndcg_at_k(ranked, relevant, k):
     return dcg / idcg if idcg else None
 
 def graph_utilization(sources, relevant, graph_stats=None):
-    # Mit tett hozzá a gráf: a relevánsnak ítélt szakaszok közül hányat a gráf húzott be
-    # úgy, hogy a seedek között nem volt ott. A triád ezt nem tudja mérni.
     from_graph = set(graph_keys(sources))
     all_keys = set(ranked_keys(sources))
     from_seeds = all_keys - from_graph
@@ -80,7 +78,7 @@ def graph_utilization(sources, relevant, graph_stats=None):
     }
 
 def context_metrics(ranked, relevant, context_chars):
-    # a kontextusba ténylegesen bekerült összes szakaszon (a generátor ezt látja; a @k a rangsor elejét méri)
+    # a kontextusba ténylegesen bekerült összes szakaszon
     sections = set(ranked)
     hits = len(sections & relevant)
     return {
@@ -132,7 +130,25 @@ def summarize(metrics_list, k_values=K_VALUES):
     out["graph_pulled_noise_total"] = sum(m["graph"]["graph_pulled_noise_count"] for m in metrics_list)
     return out
 
-def load_questions(path=QUESTIONS_FILE):
+QUESTION_SETS = ("alap", "nav2026", "vegleges", "felsorolo", "felsorolo2", "all")
+
+def load_questions(path=QUESTIONS_FILE, question_set="alap"):
+    # question_set: "alap" = a set nélküli régi 36 kérdés, "vegleges" = a végleges készlet, "all" = mind
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    return data["meta"], data["questions"]
+    questions = [q for q in data["questions"] if question_set == "all" or q.get("set", "alap") == question_set]
+    return data["meta"], questions
+
+# a válasz helyes, ha az expected_patterns minden csoportjából legalább egy minta illeszkedik
+_DIGIT_GROUP = re.compile(r"(?<=\d)[ .](?=\d{3}(?!\d))")
+
+def normalize_answer(text):
+    text = re.sub(r"[  -  ]", " ", str(text or "")).lower()
+    prev = None
+    while prev != text:
+        prev, text = text, _DIGIT_GROUP.sub("", text)
+    return text
+
+def answer_correct(answer, expected_patterns):
+    text = normalize_answer(answer)
+    return int(all(any(re.search(p, text) for p in group) for group in expected_patterns))

@@ -30,6 +30,7 @@ KG_VARIANTS = tuple(kg_search.KG_VARIANT_TYPES)
 MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
 
 TRIAD_KEYS = ["context_relevance", "groundedness", "answer_relevance"]
+QUESTION_SET = "alap"       # --question-set: alap  / all
 
 def set_out_dir(path):
     global OUT_DIR, GEN_FILE, SCORE_JSON, SCORE_CSV, REPORT_JSON, RETRIEVE_FILE, RETRIEVE_REPORT_JSON
@@ -42,7 +43,6 @@ set_out_dir("/app/eval_out")
 
 def runs(modes, variants, match_to=("kg",)):
     # (mód, változat) párok: a kg mód minden változattal, a rerank_matched minden referenciával, a többi egyszer, változat nélkül 
-    # A rerank_matched a végére kerül, hogy a referenciája előtte lefusson.
     def vs(m):
         return variants if m == "kg" else match_to if m == "rerank_matched" else (None,)
     order = [m for m in modes if m != "rerank_matched"] + [m for m in modes if m == "rerank_matched"]
@@ -102,6 +102,7 @@ def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)
         "modes": sorted(set(modes) | {r["mode"] for r in records}),
         "kg_variants": sorted(used("kg") - {None}),
         "match_to": sorted(used("rerank_matched")),
+        "question_set": QUESTION_SET,
         "rerank_model": rag.RERANK_MODEL,
         "rerank_max_length": rag.RERANK_MAX_LENGTH,
         "rerank_budget_candidates": rag.RERANK_BUDGET_CANDIDATES,
@@ -142,7 +143,7 @@ def save_records(path, meta, records):
 def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",), budget_from=None):
     banner("1. kör — Generálás és retrieval-metrikák" if generate else "Csak retrieval (LLM nélkül)")
     corpus = sanity_check()
-    questions_meta, questions = rm.load_questions()
+    questions_meta, questions = rm.load_questions(question_set=QUESTION_SET)
     pairs = runs(modes, variants, match_to)
     print(f"Kérdéssor: {len(questions)} kérdés, futások: {', '.join(label(m, v) for m, v in pairs)}, ismétlés: {repeats}")
 
@@ -151,9 +152,12 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
     # más rerankerrel készült rekordok mellé nem folytatunk (a rerank_model nélküli régi kimenet az alapmodellé)
     if records:
         old = read_json(path).get("meta", {})
-        prev = (old.get("rerank_model", rag.LEGACY_RERANK_MODEL), old.get("rerank_max_length"))
+        prev = (old.get("rerank_model", "cross-encoder/ms-marco-MiniLM-L-6-v2"), old.get("rerank_max_length"))
         if prev != (rag.RERANK_MODEL, rag.RERANK_MAX_LENGTH):
             print(f"Hiba: a {path} rekordjai más rerankerrel készültek ({prev[0]}); új --out-dir kell.")
+            sys.exit(1)
+        if old.get("question_set", "alap") != QUESTION_SET:
+            print(f"Hiba: a {path} rekordjai a(z) {old.get('question_set', 'alap')} kérdéskészlettel készültek; új --out-dir kell.")
             sys.exit(1)
     if generate:
         if any("context_sha1" not in r for r in records):
@@ -204,6 +208,7 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
                                                 context_chars=ctx_chars)
                 record = {"mode": mode, "variant": variant, "repeat": repeat, "question_id": q["id"],
                           "question": q["question"], "type": q["type"], "relevant_sections": q["relevant_sections"]}
+                record.update({k: q[k] for k in ("category", "expected_patterns") if k in q})
                 if generate:
                     record.update(answer=result.get("answer", ""), context=context)
                 record.update(sources=[{"law": s["law_name"], "section": s["paragraph"],
@@ -351,17 +356,36 @@ def run_report(source=None, report_path=None, with_triad=True):
     if graph_records and sum(r["retrieval"]["graph"]["graph_pulled_count"] for r in graph_records) == 0:
         print(" Gráf: a gráf nem hozott releváns forrást.")
 
+    # helyesség: csak a várt mintával bíró kérdéseken 
+    for r in gen_records:
+        if r.get("expected_patterns") and "answer" in r:
+            r["correct"] = rm.answer_correct(r["answer"], r["expected_patterns"])
+
     modes = sorted({record_label(r) for r in gen_records})
     types = sorted({r["type"] for r in gen_records})
+    # kategóriánkénti bontás
+    groups = [(t, lambda r, t=t: t == "ÖSSZES" or r["type"] == t) for t in types + ["ÖSSZES"]]
+    groups += [(f"cat:{c}", lambda r, c=c: r.get("category") == c)
+               for c in sorted({r["category"] for r in gen_records if r.get("category")})]
     summary = {}
-    for qtype in types + ["ÖSSZES"]:
+    for qtype, member in groups:
         for mode in modes:
-            subset = [r for r in gen_records if record_label(r) == mode and (qtype == "ÖSSZES" or r["type"] == qtype)]
+            subset = [r for r in gen_records if record_label(r) == mode and member(r)]
             if subset:
                 triads = [t for t in (triad_lookup.get(marker(r)) for r in subset) if t]
+                corr = [r["correct"] for r in subset if "correct" in r]
                 summary[f"{qtype}|{mode}"] = {"retrieval": rm.summarize([r["retrieval"] for r in subset]),
                                               "triad": {k: mean(t[k] for t in triads) for k in TRIAD_KEYS},
+                                              "correct": mean(corr) if corr else None, "correct_n": len(corr),
                                               "n": len(subset), "scored_n": len(triads)}
+    if any("correct" in r for r in gen_records):
+        print()
+        banner("Helyesség (számszerű várt válasz)")
+        for qtype, _ in groups:
+            cells = [f"{mode} {fmt(summary[f'{qtype}|{mode}']['correct'])} (n={summary[f'{qtype}|{mode}']['correct_n']})"
+                     for mode in modes if summary.get(f"{qtype}|{mode}", {}).get("correct") is not None]
+            if cells:
+                print(f"  {qtype:<16} " + " | ".join(cells))
 
     print()
     banner("A/B eredménytábla típus szerint bontva")
@@ -424,8 +448,11 @@ def run_report(source=None, report_path=None, with_triad=True):
 
     paired = {}
     rows = ps.pair_table(gen_records, ps.RETRIEVAL_PAIRS, ps.RETRIEVAL_METRICS, ps.retrieval_value)
+    if any("correct" in r for r in gen_records):
+        rows += ps.pair_table(gen_records, ps.RETRIEVAL_PAIRS, ("correct",), ps.correct_value)
     if rows:
-        paired["retrieval"] = {"rows": rows, "decision": ps.decide(rows)}
+        primary = ps.primary_for((gen_data.get("meta") or {}).get("question_set", "alap"))
+        paired["retrieval"] = {"rows": rows, "decision": ps.decide(rows, primary)}
         ps.print_table(rows, "Páros statisztika, retrieval; * = fő pár")
         if paired["retrieval"]["decision"]:
             ps.print_decision(paired["retrieval"]["decision"])
@@ -462,9 +489,12 @@ if __name__ == "__main__":
                         help="retrieval.json, amelyből a rerank_matched a referencia hosszát veszi")
     parser.add_argument("--repeats", type=int, default=REPEATS)
     parser.add_argument("--out-dir", default=None, help="külön kimeneti könyvtár (füstteszthez)")
+    parser.add_argument("--question-set", choices=list(rm.QUESTION_SETS), default="alap",
+                        help="alap, vegleges, all")
     args = parser.parse_args()
     if args.out_dir:
         set_out_dir(args.out_dir)
+    QUESTION_SET = args.question_set
     phase_args = (tuple(args.modes), args.repeats, tuple(args.kg_variant), tuple(args.match_to), args.budget_from)
 
     if args.phase == "retrieve":

@@ -14,7 +14,9 @@ from scipy import stats
 BOOTSTRAP_N = 10000
 BOOTSTRAP_SEED = 20261103
 ALPHA = 0.05
-TYPES = ("ÖSSZES", "multi_section", "single_section")
+TYPES = ("ÖSSZES", "multi_section", "single_section", "nem_időbeli", "időbeli")
+# az időbeli kérdések a category "temporal"
+TEMPORAL_TYPES = {"nem_időbeli": False, "időbeli": True}
 
 RETRIEVAL_METRICS = ("recall@5", "recall@10", "ndcg@10", "recall@ctx", "precision@10")
 TRIAD_METRICS = ("context_relevance", "groundedness", "answer_relevance")
@@ -36,6 +38,10 @@ TRIAD_PAIRS = [
     ("kg/full", "kg/no_related", "feltáró"),
 ]
 PRIMARY = {"pair": ("kg/full", "rerank_matched/kg"), "type": "multi_section", "metrics": ("recall@ctx", "ndcg@10")}
+PRIMARY_VEGLEGES = {"pair": ("kg/full", "rerank_matched/kg"), "type": "nem_időbeli", "metrics": ("recall@ctx", "ndcg@10")}
+
+def primary_for(question_set):
+    return {"vegleges": PRIMARY_VEGLEGES}.get(question_set, PRIMARY)
 
 
 def record_label(r):
@@ -47,7 +53,7 @@ def per_question(records, metric, value_of):
     types = {}
     for r in records:
         v = value_of(r, metric)
-        types[r["question_id"]] = r["type"]
+        types[r["question_id"]] = (r["type"], r.get("category") == "temporal")
         if v is not None:
             acc[(record_label(r), r["question_id"])].append(float(v))
     return {k: sum(v) / len(v) for k, v in acc.items()}, types
@@ -92,7 +98,10 @@ def pair_table(records, pairs, metrics, value_of):
             if a not in labels or b not in labels:
                 continue
             for qtype in TYPES:
-                qids = sorted(q for q, t in types.items() if (qtype == "ÖSSZES" or t == qtype)
+                if qtype in TEMPORAL_TYPES and not any(tmp for _, tmp in types.values()):
+                    continue        
+                qids = sorted(q for q, (t, tmp) in types.items()
+                              if (qtype == "ÖSSZES" or t == qtype or TEMPORAL_TYPES.get(qtype) == tmp)
                               and (a, q) in vals and (b, q) in vals)
                 if not qids:
                     continue
@@ -104,10 +113,10 @@ def pair_table(records, pairs, metrics, value_of):
             r["wilcoxon_p_holm_table"] = p
     return rows
 
-def decide(rows):
-    a, b = PRIMARY["pair"]
-    prim = [next((r for r in rows if (r["a"], r["b"]) == (a, b) and r["type"] == PRIMARY["type"]
-                  and r["metric"] == m), None) for m in PRIMARY["metrics"]]
+def decide(rows, primary=PRIMARY):
+    a, b = primary["pair"]
+    prim = [next((r for r in rows if (r["a"], r["b"]) == (a, b) and r["type"] == primary["type"]
+                  and r["metric"] == m), None) for m in primary["metrics"]]
     if any(r is None for r in prim):
         return None
     for r, p in zip(prim, holm([r["wilcoxon_p"] for r in prim])):
@@ -121,10 +130,10 @@ def decide(rows):
         else:
             r["verdict"] = "CI > 0, de a Wilcoxon (Holm) nem szignifikáns"
     wins = [r["verdict"] == "a KG jobban választ" for r in prim]
-    overall = ("teljesül mindkét metrikán" if all(wins) else
+    overall = (("teljesül mindkét metrikán" if len(prim) == 2 else "teljesül minden metrikán") if all(wins) else
                "részleges: csak " + ", ".join(r["metric"] for r, w in zip(prim, wins) if w) if any(wins) else
                "nem teljesül")
-    return {"pair": f"{a} − {b}", "type": PRIMARY["type"], "overall": overall,
+    return {"pair": f"{a} − {b}", "type": primary["type"], "overall": overall,
             "tests": [{k: r[k] for k in ("metric", "n", "mean_diff", "ci_low", "ci_high", "wilcoxon_p",
                                          "wilcoxon_p_holm_primary", "sign_p", "wins", "losses", "ties", "verdict")}
                       for r in prim]}
@@ -153,6 +162,9 @@ def retrieval_value(r, metric):
 
 def triad_value(r, metric):
     return r.get(metric)
+
+def correct_value(r, metric):
+    return r.get("correct")
 
 def run(retrieval_path=None, triad_path=None, out_path=None):
     out = {"meta": {"bootstrap_n": BOOTSTRAP_N, "bootstrap_seed": BOOTSTRAP_SEED, "ci": "percentilis 95%",
