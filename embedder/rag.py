@@ -20,6 +20,10 @@ RERANK_MAX_LENGTH = int(os.getenv("RERANK_MAX_LENGTH", "0")) or _RERANK_MAX_LENG
 LLM_MODEL     = "gemma3:4b"
 
 RETRIEVAL_LIMIT = 5
+
+SEED_PER_SECTION = int(os.getenv("SEED_PER_SECTION", "3"))
+SEED_POOL = 30              # a seed-lépés ennyi sűrű találatból indul
+SEED_WHOLE_CHARS = 1500     # SEED_PER_SECTION = 3: eddig a hosszig megy a teljes szakasz a kontextusba
 IVFFLAT_PROBES = 100
 MIN_SIMILARITY  = 0.78      # küszöb ez alatt nem generálunk 
 
@@ -57,11 +61,10 @@ def get_reranker():
 
 def detect_law_filter(query: str):
     query_lower = query.lower()
-    if any(w in query_lower for w in ["áfa", "általános forgalmi", "forgalmi adó", "áfá"]):
-        return "AFA"
-    if any(w in query_lower for w in ["szja", "személyi jövedelemadó", "jövedelemadó", "személyi"]):
-        return "SZJA"
-    return None
+    afa = any(w in query_lower for w in ["áfa", "általános forgalmi", "forgalmi adó", "áfá"])
+    szja = any(w in query_lower for w in ["szja", "személyi jövedelemadó", "jövedelemadó", "személyi"])
+    # ha a kérdés mindkét törvényt említi, nincs szűrés
+    return None if afa == szja else "AFA" if afa else "SZJA"
 
 def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
     cursor.execute("SELECT '[1]'::vector;")
@@ -91,8 +94,47 @@ def _rerank(query, candidates):
     return [(*row, score) for score, row in sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)]
 
 def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
-    candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=limit * 3, target_date=target_date)
-    return _rerank(query, candidates)[:limit] if candidates else []
+    candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=SEED_POOL if SEED_PER_SECTION else limit * 3, target_date=target_date)
+    if not candidates:
+        return []
+    if not SEED_PER_SECTION:
+        return _rerank(query, candidates)[:limit]
+    # a sűrű sorrend első limit*3 szakaszának chunkjait pontozza a reranker
+    keep = set(list(dict.fromkeys((row[0], row[3]) for row in candidates))[:limit * 3])
+    out, secs = [], set()
+    for i, row in enumerate(_rerank(query, [row for row in candidates if (row[0], row[3]) in keep])):
+        sec = (row[0], row[3])
+        if (SEED_PER_SECTION >= 2 and i < limit) or (sec not in secs and len(secs) < limit):
+            out.append(row)
+            secs.add(sec)
+    return _whole_sections(cursor, out, target_date) if SEED_PER_SECTION == 3 else out
+
+def _whole_sections(cursor, rows, target_date):
+    # a chunkoló a felsorolást pontonként darabolja, egy pont önmagában nem értelmezhető: a rövid szakasz egészben megy
+    d = target_date or datetime.date.today()
+    cursor.execute(f"""
+        WITH {VERSION_DATES}
+        SELECT l.short_name, ls.section_number, ls.content
+        FROM law_sections ls
+        JOIN version_dates vd ON ls.version_id = vd.version_id
+        JOIN law_versions lv ON ls.version_id = lv.id
+        JOIN laws l ON lv.law_id = l.id
+        WHERE (l.short_name, ls.section_number) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
+          AND lv.valid_from <= %s::date
+          AND (vd.valid_to IS NULL OR vd.valid_to >= %s::date)
+          AND length(ls.content) <= %s;
+    """, ([r[0] for r in rows], [r[3] for r in rows], d, d, SEED_WHOLE_CHARS))
+    whole = {(name, sec): content for name, sec, content in cursor.fetchall()}
+    out, done = [], set()
+    for r in rows:
+        key = (r[0], r[3])
+        if key not in whole:
+            out.append(r)
+        elif key not in done:       # a szakasz legjobb chunkjának helyén; a hasonlóság a szakasz chunkjainak maximuma (MIN_SIMILARITY-gárda)
+            sim = max(x[5] for x in rows if (x[0], x[3]) == key)
+            out.append((*r[:4], r[4].split("\n", 1)[0] + "\n" + whole[key], sim, *r[6:]))
+            done.add(key)
+    return out
 
 def _fill_budget(seeds, ranked, char_budget):
     rows = list(seeds)
@@ -160,6 +202,11 @@ def search_kg(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, 
     budget = max(0, min(kg_search.KG_CHAR_BUDGET, CONTEXT_CHAR_BUDGET - seed_chars))
     rows, kstats = kg_search.search_kg(cursor, query, embedding, seeds, law_filter=law_filter, target_date=target_date, char_budget=budget, variant=kg_variant)
     kstats["seed_chars"] = seed_chars
+    n = kstats.get("neighbours_kept", 0)        # a rows első n sora gráfból jött szakasz, utána a segédsorok
+    kstats["merged"] = bool(n) and kg_search.variant_switches(kg_variant)["merge"]
+    if kstats["merged"]:
+        # közös rangsor: a gráfból jött szakaszokat ugyanaz a cross-encoder pontozza, mint a seedeket
+        return sorted(seeds + _rerank(query, rows[:n]), key=lambda r: -r[6]) + rows[n:], kstats
     return seeds + rows, kstats
 
 def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode="rerank", kg_variant=None, char_budget=None):
@@ -282,9 +329,15 @@ def _build_prompt(query, context):
     return f"""FORRÁSSZÖVEGEK:
 {context}
 
-Te egy magyar adójogi asszisztens vagy. A fenti forrásszövegek alapján válaszolj a kérdésre,
-folyó szöveggel, felsorolás nélkül, részletesen kifejtve: térj ki a forrásokban szereplő minden
-releváns feltételre, kivételre és jogszabályi hivatkozásra.
+Te egy magyar adójogi asszisztens vagy. Kizárólag a fenti forrásszövegek alapján válaszolj a kérdésre,
+folyó szöveggel, felsorolás nélkül.
+- A kérdés minden részére válaszolj, a forrásban szereplő összeggel, mértékkel vagy határidővel.
+- Csak azt írd le, ami a kérdés megválaszolásához kell; a kérdéshez nem tartozó forrásokat hagyd figyelmen kívül.
+- Minden állítás után zárójelben nevezd meg a forrás szakaszát, például (ÁFA törvény 188. §).
+- A [Fogalom], [Számszerű tény], [Kapcsolat] és [Időbeli változás] kezdetű sorok a megjelölt szakaszból kiemelt adatok, ugyanúgy hivatkozhatsz rájuk.
+- Záró vagy átmeneti rendelkezést, illetve korábbi évre szóló szabályt csak akkor használj, ha a kérdés arra az időszakra vonatkozik.
+- Ha a források nem tartalmazzák a választ, ezt mondd meg, és ne találgass.
+- A válaszban ne használj szögletes zárójelet.
 
 KÉRDÉS: {query}
 

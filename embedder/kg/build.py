@@ -17,7 +17,7 @@ from kg import lexicon as lx
 from kg import patterns as kp
 from kg import cooccur as kc
 
-BUILDER_VERSION = "kg-det-v6"       # v6: targets alpontra, külső rövidített törvénynév kizárva; v5: CITES properties.targets
+BUILDER_VERSION = "kg-det-v7"       
 DB_URL = os.getenv("DATABASE_URL")
 
 MAX_DEFINITION_CHARS = 1500

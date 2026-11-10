@@ -1,7 +1,8 @@
 # Tudásgráf-alapú visszakeresés
 # A rerank seedek mellé a tudásgráfból hoz kontextust:
 #   1. fogalom-illesztés a kérdésre: lexikai + vektoros
-#   2. jelölt szakaszok: a fogalmak ABOUT / MENTIONS / AMOUNT_OF élei, a seedek CITES élei, és a kérdés fogalmai közti fogalom–fogalom élek szakaszai
+#   2. jelölt szakaszok: a fogalmak ABOUT / MENTIONS / AMOUNT_OF élei, a seedek CITES élei, és a kérdés fogalmai közti fogalom–fogalom élek szakaszai;
+#      a sorrend a gráfpontszám és a kérdéshez mért hasonlóság rangfúziója (RRF)
 #   3. kontextus: szakaszonként a kérdéshez legközelebbi chunk, fogalom-definíciók, számszerű tények és fogalom–fogalom kapcsolatok idézettel, rögzített karakter-kerettel.
 # A kapcsolatok rangsora: előbb a hálózaton belüli élek, utána a kívüliek
 
@@ -17,11 +18,17 @@ from kg import patterns as kp
 KG_MAX_CONCEPTS = 5
 KG_CONCEPT_MIN_SIM = 0.83        # vektoros fogalom-illesztés küszöbe
 KG_MAX_SECTIONS = 6
+RRF_K = 60                       # a rangfúzió szokásos állandója (Cormack et al. 2009), nem hangolt
 KG_MAX_DEFINITIONS = 3
 KG_DEF_MAX_CHARS = 700
 KG_MAX_FACTS = 4
 KG_TIMELINE_SECTIONS = 3        # legfeljebb ennyi szakasz idősora a változási blokkban
+AFA_PREFIX = re.compile(r"\báfa-?(?=[a-záéíóöőúüű]{3})", re.IGNORECASE)
 # időbeli kérdés évszám vagy változásra utaló szó
+KG_DIFF_BLOCK_CHARS = 1200      # egy szakasz szövegváltozási blokkjában ennyi karakterig idézünk, utána csak a dátum áll
+KG_DIFF_SENT_CHARS = 200        # egy idézett mondat legfeljebb ennyi karakter
+DIFF_STATUS = {"modified": "módosult", "added": "új szakasz", "removed": "kikerült a törvényből"}
+SENT_SPLIT = re.compile(r"(?<=[^\d][.;:]) ")     # sorszám ("3. számú melléklet") után nincs mondathatár
 TEMPORAL_YEAR = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
 TEMPORAL_WORDS = re.compile(r"változ|mikortól|mióta|\bóta\b|emelt|emelk", re.IGNORECASE)
 KG_MAX_RELATIONS = 8
@@ -48,12 +55,18 @@ KG_VARIANT_TYPES = {
     "no_cites": CONCEPT_EDGE_TYPES,
     "no_cite_units": CONCEPT_EDGE_TYPES,
     "no_timeline": CONCEPT_EDGE_TYPES,
+    "no_qrank": CONCEPT_EDGE_TYPES,
+    "no_aux": CONCEPT_EDGE_TYPES,
+    "merge": CONCEPT_EDGE_TYPES,
+    "no_textdiff": CONCEPT_EDGE_TYPES,
 }
 
-KG_VARIANT_SWITCHES = {"no_vector": {"vector": False}, "no_cites": {"cites": False}, "no_cite_units": {"cite_units": False}, "no_timeline": {"timeline": False}}
+KG_VARIANT_SWITCHES = {"no_vector": {"vector": False}, "no_cites": {"cites": False}, "no_cite_units": {"cite_units": False}, "no_timeline": {"timeline": False},
+                       "no_qrank": {"qrank": False}, "no_aux": {"aux": False}, "no_textdiff": {"textdiff": False},
+                       "merge": {"merge": True}}
 
 def variant_switches(variant):
-    return {"vector": True, "cites": True, "cite_units": True, "timeline": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
+    return {"vector": True, "cites": True, "cite_units": True, "timeline": True, "qrank": True, "aux": True, "merge": False, "textdiff": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
 
 def chunk_matches_unit(body, unit):
     m = re.match(r"(?:\((\d+[a-z]?)\))?\s*(?:([a-z]{1,2})\))?$", unit)
@@ -91,8 +104,9 @@ class KGIndex:
         topics = [topic] if topic in self._matchers else sorted(self._matchers)
         out = []
         for t in topics:
-            for key, _cnt in self._matchers[t].find(query, strict_case=False).items():
-                out.append((key, 1.0, "lexical"))
+            # az ÁFA törvény az "áfa-" összetételeket "adó-" alakban írja (áfamentesség -> adómentesség)
+            texts = [query, AFA_PREFIX.sub("adó", query)] if t == "AFA" else [query]
+            out += [(key, 1.0, "lexical") for key in dict.fromkeys(k for x in dict.fromkeys(texts) for k in self._matchers[t].find(x, strict_case=False))]
         out = [x for x in out if not self._too_generic(x[0]) or self._has_anchor(x[0])]
         out.sort(key=lambda x: (-self.nodes[x[0]]["props"].get("idf", 0), x[0]))
         return out
@@ -405,6 +419,57 @@ def timeline(cursor, section_keys, start, target_date):
         out[sk] = "\n".join(lines)
     return out
 
+def text_timeline(cursor, section_keys, start, target_date):
+    # szakaszkulcs -> szöveg: a szakasz szövegének változásai a törvény időállapotai között, szó szerinti mondatokkal
+    if not section_keys:
+        return {}
+    keys = [_split_key(s) for s in section_keys]
+    cursor.execute("""
+        SELECT l.topic, sc.section_number, cv.valid_from, sc.change_status, p.content, c.content
+        FROM unnest(%(t)s::text[], %(n)s::text[]) AS w(topic, section_number)
+        JOIN laws l ON l.topic = w.topic
+        JOIN section_changes sc ON sc.law_id = l.id AND sc.section_number = w.section_number AND sc.change_status <> 'unchanged'
+        JOIN law_versions cv ON cv.id = sc.curr_version_id
+        LEFT JOIN law_sections p ON p.version_id = sc.prev_version_id AND p.section_number = sc.section_number
+        LEFT JOIN law_sections c ON c.version_id = sc.curr_version_id AND c.section_number = sc.section_number
+        WHERE cv.valid_from > %(s)s
+        ORDER BY l.topic, sc.section_number, cv.valid_from;
+    """, {"t": [k[0] for k in keys], "n": [k[1] for k in keys], "s": start})
+    # shortcut: a mondat első KG_DIFF_SENT_CHARS karaktere látszik, az ennél hátrébb álló eltérés nem; szószintű diff kell, ha ez gyakori
+    cut = lambda t: t if len(t) <= KG_DIFF_SENT_CHARS else t[:KG_DIFF_SENT_CHARS] + "…"
+    quote = lambda label, sents: f" {label}: " + " ".join(f"„{cut(t)}”" for t in sents[:2]) if sents else ""
+    steps = defaultdict(list)                           # szakasz -> [dátumsor, idézet]
+    for topic, num, d, status, prev, cur in cursor.fetchall():
+        old, new = SENT_SPLIT.split(prev or ""), SENT_SPLIT.split(cur or "")
+        line = f"{d:%Y.%m.%d}-tól{' (a kérdés dátumán még nem hatályos)' if d > target_date else ''} {DIFF_STATUS.get(status, status)}"
+        steps[f"section:{topic}:{num}"].append([line, quote("korábban", [t for t in old if t and t not in new]) + quote("új szöveg", [t for t in new if t and t not in old])])
+    for v in steps.values():
+        # a keretet a rövid idézetek kapják előbb (a célzott módosítás rövid, az átírás hosszú); a többi lépésnél csak a dátum áll
+        used = sum(len(line) + 1 for line, _ in v)
+        for i in sorted(range(len(v)), key=lambda i: (len(v[i][1]), i)):
+            if used + len(v[i][1]) > KG_DIFF_BLOCK_CHARS:
+                v[i][1] = ""
+            used += len(v[i][1])
+    return {sk: "\n".join(line + q for line, q in v) for sk, v in steps.items()}
+
+def _query_rank(cursor, candidates, query_embedding, target_date):
+    # a gráfrangsor és a kérdéshez mért hasonlóság (a szakasz legközelebbi chunkja) rangfúziója;
+    # azonos gráfpontszám azonos rangot kap, így a holtversenyt a hasonlóság dönti el, nem a szakaszkulcs
+    versions = _section_versions(cursor, sorted({_split_key(s) for s, _, _ in candidates}), target_date)
+    ids = {versions[_split_key(s)][0]: s for s, _, _ in candidates if _split_key(s) in versions}
+    cursor.execute("""
+        SELECT section_id, max(1 - (embedding <=> %s::vector)) FROM document_chunks
+        WHERE section_id = ANY(%s) AND embedding IS NOT NULL
+        GROUP BY section_id;
+    """, (str(query_embedding), list(ids)))
+    sim = {ids[i]: float(x) for i, x in cursor.fetchall()}
+    g_rank = {}
+    for i, (_s, sc, _w) in enumerate(candidates):
+        g_rank.setdefault(sc, i + 1)
+    s_rank = {s: i + 1 for i, s in enumerate(sorted(sim, key=lambda s: (-sim[s], s)))}
+    fused = lambda c: 1 / (RRF_K + g_rank[c[1]]) + 1 / (RRF_K + s_rank.get(c[0], len(candidates) + 1))
+    return sorted(candidates, key=lambda c: (-fused(c), c[0])), sim
+
 def _split_key(section_key):
     _, topic, num = section_key.split(":", 2)
     return topic, num
@@ -447,6 +512,10 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         cite_units = {}
     if topic:
         candidates = [c for c in candidates if lx.key_topic(c[0]) == topic]
+    sim = {}
+    if switches["qrank"] and candidates:
+        candidates, sim = _query_rank(cursor, candidates, query_embedding, target_date)
+        stats["ranking"] = "rrf"
     stats.update(edges_scanned=scanned, neighbours_found=len(candidates))
 
     concept_keys = [k for k, _, _ in linked]
@@ -454,6 +523,8 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     defs = idx.definitions(concept_keys + sec_concepts)[:KG_MAX_DEFINITIONS]
     rel_ranked = idx.relations(concept_keys, types)
     rels = [r for r in rel_ranked if r["status"] == "kept"]
+    if not switches["aux"]:
+        defs, rel_ranked, rels = [], [], []
 
     if not candidates and not defs:
         stats.update(fallback_rerank=True, reason="a gráf nem adott jelöltet")
@@ -462,7 +533,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     # 3. szöveg és keret
     seed_set = set(seed_keys)
     top = candidates[:KG_MAX_SECTIONS]
-    facts = idx.facts(concept_keys, seed_set | {s for s, _, _ in top})[:KG_MAX_FACTS]
+    facts = idx.facts(concept_keys, seed_set | {s for s, _, _ in top})[:KG_MAX_FACTS] if switches["aux"] else []
     want = {_split_key(s) for s, _, _ in top}
     want |= {(lx.key_topic(ck), def_sec) for ck, def_sec, _ in defs}
     want |= {_split_key(s) for s, _ in facts}
@@ -514,15 +585,18 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     # időbeli kérdésnél a változási blokk az elsőbbségi kiegészítő sor
     tl_keys = [s for s in tl_keys if s in seed_set or status.get(s) == "kept"]
     tl = timeline(cursor, tl_keys, start, target_date) if tl_keys else {}
+    # ahol nincs számszerű idősor, ott a szakasz szövegének változásai állnak; a számszerű blokkok az elsők
+    txt = text_timeline(cursor, [s for s in tl_keys if s not in tl], start, target_date) if switches["textdiff"] else {}
     tl_kept = []
-    for sk in tl_keys:
-        if sk in tl and len(tl_kept) < KG_TIMELINE_SECTIONS:
+    for sk in [s for s in tl_keys if s in tl] + [s for s in tl_keys if s in txt]:
+        if len(tl_kept) < KG_TIMELINE_SECTIONS:
             key = _split_key(sk)
             v = versions.get(key)
-            head = f"[Időbeli változás] {v[1] if v else lx.key_topic(sk)} {key[1]} számszerű értékei a gráf időbeli futásai szerint:\n"
-            if emit(key, head + tl[sk], limit):
+            what = "számszerű értékei a gráf időbeli futásai" if sk in tl else "szövegének változásai a törvény időállapotai"
+            head = f"[Időbeli változás] {v[1] if v else lx.key_topic(sk)} {key[1]} {what} szerint:\n"
+            if emit(key, head + (tl.get(sk) or txt[sk]), limit):
                 tl_kept.append(sk)
-    stats["timeline"] = ({"start": str(start), "with_changes": sorted(tl), "kept": tl_kept} if start else None)
+    stats["timeline"] = ({"start": str(start), "with_changes": sorted(tl), "text_changes": sorted(txt), "kept": tl_kept} if start else None)
     n_defs = sum(emit((lx.key_topic(ck), def_sec), text, limit) for ck, def_sec, text in defs)
     n_facts = sum(emit(_split_key(sk), text, limit) for sk, text in facts)
     by_sec = defaultdict(list)
@@ -552,6 +626,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
                  definitions=n_defs, facts=n_facts, relations=n_rels, aux_rows=n_defs + n_facts,
                  chars_used=used, dangling=dangling,
                  candidates=[{"section": s, "score": sc, "why": w[:4], "status": status.get(s, "rank"),
+                              **({"sim": round(sim[s], 4)} if s in sim else {}),
                               **({"cite_units": cite_units[s], "cite_unit_hit": cite_hit.get(s, False)}
                                  if s in cite_units else {})}
                              for s, sc, w in candidates],

@@ -299,18 +299,18 @@ A `kg` mód a kérdés dátumáig kész legutóbbi `ready` futást használja (`
 ### `rag.py`
 A teljes RAG pipeline egy fájlban. Természetes nyelvű kérdést kap, visszakeresi a releváns törvényszakaszokat, majd a `gemma3:4b` modellel magyar nyelvű választ generál kizárólag a forrásszövegek alapján.
 
-**Automatikus törvény-felismerés:** ha a kérdésben szerepel az "áfa" vagy "szja" szó, automatikusan az adott törvényre szűr. Egyéb esetben mindkét törvényben keres.
+**Automatikus törvény-felismerés:** ha a kérdésben szerepel az "áfa" vagy "szja" szó, automatikusan az adott törvényre szűr. Egyéb esetben mindkét törvényben keres. Ha a kérdés mindkét törvényt említi, szintén mindkettőben keres.
 
-**Hallucináció ellen:** `temperature=0.1` és determinisztikus küszöb-gárda: ha a legjobb koszinusz-hasonlóság `MIN_SIMILARITY = 0,78` alatt van, a rendszer nem generál, hanem elutasít. A korpuszon kívüli, de adó-témájú kérdéseket (0,80–0,84) ez nem szűri ki megbízhatóan.
+**Hallucináció ellen:** `temperature=0.1` és determinisztikus küszöb-gárda: ha a legjobb koszinusz-hasonlóság `MIN_SIMILARITY = 0,78` alatt van, a rendszer nem generál, hanem elutasít. A korpuszon kívüli, de adó-témájú kérdéseket (0,80–0,84) ez nem szűri ki megbízhatóan. A prompt a kérdés minden részére választ kér, állításonként a forrás szakaszának megnevezésével.
 
 **Keresési módok** (a felületen választóval):
 
 | Mód | Működés |
 | :--- | :--- |
 | `dense` | tisztán vektoros koszinusz-hasonlóság |
-| `rerank` | vektoros jelöltek + cross-encoder újrarangsorolás |
+| `rerank` | vektoros jelöltek + cross-encoder újrarangsorolás; az első 5 chunk marad, utána további szakaszok legjobb chunkja, amíg 5 különböző szakasz nincs; a legfeljebb 1500 karakteres szakasz egészben megy a kontextusba |
 | `graphrag` | rerank seedek + a hivatkozási gráf szomszédai (`graph_rag.py`) |
-| `kg` | rerank seedek + a tudásgráf fogalmai, szakaszonként a kérdéshez legközelebbi chunk, 8 000 karakteres kerettel (`kg/search.py`) |
+| `kg` | rerank seedek + a tudásgráf fogalmai, szakaszonként a kérdéshez legközelebbi chunk, 8 000 karakteres kerettel; a jelölt szakaszok sorrendje a gráfpontszám és a kérdéshez mért hasonlóság rangfúziója (RRF); időbeli kérdésnél a szakasz számszerű értékeinek vagy szövegének változásai külön blokkban (`kg/search.py`) |
 
 ### `validator.py` — RAG Triad validáció
 Minden kérdés-válasz párt három metrika szerint értékel, hibrid architektúrával: 
@@ -345,11 +345,12 @@ A felület „Historikus keresés” kapcsolójával választott dátum `target_
 
 ## Kiértékelés
 
-Az `evaluate_batch.py` a `rerank`, `graphrag` és `kg` módokat méri az `embedder/tesztkerdesek.json` 36 kérdésén (gold szakaszokkal, egy- és többszakaszos típus szerint bontva). A mérés kétkörös, mert a 6 GB VRAM-on a generátor és a bíró egymást kiléptetné:
+Az `evaluate_batch.py` a `rerank`, `graphrag` és `kg` módokat méri az `embedder/tesztkerdesek.json` kérdésein (gold szakaszokkal, egy- és többszakaszos típus szerint bontva). Három készlet van, a `--question-set` kapcsoló választ: `vegleges` (54 kérdés, alapérték), `felsorolo` (35 kérdéses felsoroló kérdésbank), `fuggetlen` (20 időbeli és hivatkozási láncos kérdés); az `all` mind a 109-et adja. A mérés háromkörös (generálás, bírós pontozás, NLI-alapú groundedness), mert a 6 GB VRAM-on a generátor, a bíró és az NLI-modell egymást kiléptetné:
 
 ```bash
 docker compose run --rm embedder python /app/evaluate_batch.py --phase generate
 docker compose run --rm embedder python /app/evaluate_batch.py --phase score
+docker compose run --rm embedder python /app/evaluate_batch.py --phase grounding
 docker compose run --rm embedder python /app/evaluate_batch.py --phase report
 ```
 

@@ -116,13 +116,13 @@ def summarize(metrics_list, k_values=K_VALUES):
     out["graph_pulled_noise_total"] = sum(m["graph"]["graph_pulled_noise_count"] for m in metrics_list)
     return out
 
-QUESTION_SETS = ("alap", "nav2026", "vegleges", "felsorolo", "felsorolo2", "all")
+QUESTION_SETS = ("vegleges", "felsorolo", "fuggetlen", "all")
 
-def load_questions(path=QUESTIONS_FILE, question_set="alap"):
-    # question_set: "alap" = a set nélküli régi 36 kérdés, "vegleges" = a végleges készlet, "all" = mind
+def load_questions(path=QUESTIONS_FILE, question_set="vegleges"):
+    # question_set: "vegleges" (54), "felsorolo" (35, kérdésbank), "fuggetlen" (20), "all" = mind
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    questions = [q for q in data["questions"] if question_set == "all" or q.get("set", "alap") == question_set]
+    questions = [q for q in data["questions"] if question_set == "all" or q.get("set") == question_set]
     return data["meta"], questions
 
 # a válasz helyes, ha az expected_patterns minden csoportjából legalább egy minta illeszkedik

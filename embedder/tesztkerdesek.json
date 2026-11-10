@@ -8,569 +8,10 @@
     },
     "type_values": ["single_section", "multi_section"],
     "vegleges": "A végleges kérdéskészlet",
-    "felsorolo": "Felsoroló kérdések (F01–F20), a community_v2 szabály rögzítése után írva (KG_TERV 15.1)",
-    "felsorolo2": "Független felsoroló kérdések (F21–F35), az A) közösség-szabály mérésére (KG_TERV 15.2)"
+    "felsorolo": "Felsoroló kérdésbank (F01–F35), a törvény szerkezetéből (fejezetek, alcímek, §-tartományok) írva; F01–F20 a community_v2 szabály rögzítése után (KG_TERV 15.1), F21–F35 az A) közösség-szabály független mérésére (KG_TERV 15.2, korábban set: felsorolo2)",
+    "fuggetlen": "Független időbeli (N01–N08) és hivatkozási láncos (N09–N20) kérdések a v7 javítások mérésére; a láncos kérdések gold szakaszai egyetlen korábbi kérdésben sem szerepelnek"
   },
   "questions": [
-    {
-      "id": "Q01",
-      "question": "Az ÁFA törvény alapján mi a fő szabály szerinti értékhatár az alanyi adómentesség választására?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "188. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q02",
-      "question": "Ki minősül adóalanynak az áfa szempontjából?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "5. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q03",
-      "question": "Mi az adó alapja termék értékesítése és szolgáltatás nyújtása esetében?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "65. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q04",
-      "question": "Milyen adatokat kell kötelezően tartalmaznia a számlának?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "169. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q05",
-      "question": "Mit kell tartalmaznia a nyugtának?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "173. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q06",
-      "question": "Mit jelent a szokásos piaci ár az áfa törvényben?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "255. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q07",
-      "question": "Mikor keletkezik az adólevonási jog?",
-      "relevant_sections": [{ "law": "ÁFA törvény", "section": "119. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q08",
-      "question": "Milyen feltételekkel vehető igénybe a 25 év alatti fiatalok kedvezménye, és mi az éves felső korlátja?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "29/F. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q09",
-      "question": "Milyen szabályok vonatkoznak a tartós befektetésből származó jövedelem adómentességére?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "67/B. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q10",
-      "question": "Mennyi a személyi jövedelemadó mértéke?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "8. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q11",
-      "question": "Kit illet meg a személyi kedvezmény?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "29/E. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q12",
-      "question": "Mi minősül kamatjövedelemnek, és hogyan adózik?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "65. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q13",
-      "question": "Hogyan adózik a termőföld bérbeadásából származó jövedelem?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "73. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q14",
-      "question": "Hogyan adózik a nyereményből származó jövedelem?",
-      "relevant_sections": [{ "law": "SZJA törvény", "section": "76. §" }],
-      "type": "single_section"
-    },
-    {
-      "id": "Q15",
-      "question": "Mely esetekben korlátozott az előzetesen felszámított adó levonása, és mikor van kivétel a korlátozás alól?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "124. §" },
-        { "law": "ÁFA törvény", "section": "125. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q16",
-      "question": "Mi a számla fogalma, és mi minősül számlával egy tekintet alá eső okiratnak?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "168. §" },
-        { "law": "ÁFA törvény", "section": "170. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q17",
-      "question": "Mikor bocsátható ki egyszerűsített adattartalmú számla a számla általános adattartalmához képest?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "169. §" },
-        { "law": "ÁFA törvény", "section": "176. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q18",
-      "question": "Mely tevékenységek mentesek az adó alól közérdekű, illetve egyéb sajátos jellegükre tekintettel?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "85. §" },
-        { "law": "ÁFA törvény", "section": "86. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q19",
-      "question": "Mely adómentes tevékenységek esetében választható az adókötelessé tétel?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "86. §" },
-        { "law": "ÁFA törvény", "section": "88. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q20",
-      "question": "Hogyan kell megállapítani a termékimport adóalapját, és mikor mentes az import az adó alól?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "74. §" },
-        { "law": "ÁFA törvény", "section": "93. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q21",
-      "question": "Hogyan kell elszámolni az adóalap utólagos csökkenését?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "77. §" },
-        { "law": "ÁFA törvény", "section": "153/B. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q22",
-      "question": "Hogyan csökkenti a családi kedvezmény az összevont adóalapot?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "29. §" },
-        { "law": "SZJA törvény", "section": "29/A. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q23",
-      "question": "Milyen sorrendben kell érvényesíteni a 25 év alatti fiatalok kedvezményét és az első házasok kedvezményét?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "29/C. §" },
-        { "law": "SZJA törvény", "section": "29/F. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q24",
-      "question": "Hogyan kell kiszámítani a fizetendő adóelőleget az adóelőleg-alapból?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "47. §" },
-        { "law": "SZJA törvény", "section": "49. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q25",
-      "question": "Hogyan adózik az egyéni vállalkozó a vállalkozói személyi jövedelemadó szabályai szerint?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "49/A. §" },
-        { "law": "SZJA törvény", "section": "49/B. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q26",
-      "question": "Hogyan adózik a tartós befektetési szerződés keretében szerzett osztalék?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "66. §" },
-        { "law": "SZJA törvény", "section": "67/B. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q27",
-      "question": "Hogyan kell kiszámítani az ingatlan értékesítéséből származó jövedelmet?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "59. §" },
-        { "law": "SZJA törvény", "section": "62. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q28",
-      "question": "Milyen közteher terheli a kifizetőt a béren kívüli juttatások után?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "69. §" },
-        { "law": "SZJA törvény", "section": "71. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q29",
-      "question": "Mikor válik valaki áfa-adóalannyá a gazdasági tevékenysége alapján?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "5. §" },
-        { "law": "ÁFA törvény", "section": "6. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q30",
-      "question": "Mikor kell nyugtát kibocsátani, ha az adóalany a számlakibocsátási kötelezettség alól mentesül?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "165. §" },
-        { "law": "ÁFA törvény", "section": "166. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q31",
-      "question": "Hogyan kell elszámolni a levonható adó utólagos módosulását?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "153/A. §" },
-        { "law": "ÁFA törvény", "section": "153/C. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q32",
-      "question": "Mely adómentes tevékenységek esetében mentesül az adóalany az egyes adókötelezettségek alól?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "85. §" },
-        { "law": "ÁFA törvény", "section": "86. §" },
-        { "law": "ÁFA törvény", "section": "257. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q33",
-      "question": "Hogyan csökkenti a négy vagy több gyermeket nevelő anyák kedvezménye az összevont adóalapot?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "29. §" },
-        { "law": "SZJA törvény", "section": "29/D. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q34",
-      "question": "Mennyi adót kell fizetni a kriptoeszközzel végrehajtott ügyletből származó jövedelem után?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "8. §" },
-        { "law": "SZJA törvény", "section": "67/C. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q35",
-      "question": "Mikor minősül az ingó vagyontárgy átruházásából származó jövedelem egyéb jövedelemnek?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "28. §" },
-        { "law": "SZJA törvény", "section": "58. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q36",
-      "question": "Milyen kedvezményekről tehet adóelőleg-nyilatkozatot a magánszemély?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "29/A. §" },
-        { "law": "SZJA törvény", "section": "29/F. §" },
-        { "law": "SZJA törvény", "section": "48. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q37",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Mekkora az általános forgalmi adó általános mértéke?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "82. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\b27\\s*(%|százalék)"]]
-    },
-    {
-      "id": "Q38",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Legfeljebb mekkora éves bevételig választható a pénzforgalmi elszámolás?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "196/C. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\b125000000\\b", "\\b125\\s*millió"]]
-    },
-    {
-      "id": "Q39",
-      "set": "nav2026",
-      "category": "chain",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Mekkora ügyletérték felett kell számlát adni nem adóalany magánszemélynek akkor is, ha nem kér, és mikor elég nyugta?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "159. §" },
-        { "law": "ÁFA törvény", "section": "165. §" }
-      ],
-      "type": "multi_section",
-      "expected_patterns": [["\\b900000\\b", "\\b900\\s*ezer"]]
-    },
-    {
-      "id": "Q40",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Mekkora negatív elszámolandó adó esetén kérhető visszatérítés havi, negyedéves, illetve éves bevallásra kötelezett adóalanynál?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "186. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\b1000000\\b", "\\b1\\s*millió", "\\begymillió"], ["\\b250000\\b", "\\b250\\s*ezer"], ["\\b50000\\b", "\\b50\\s*ezer"]]
-    },
-    {
-      "id": "Q41",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Milyen határidőn belül kell kibocsátani a számlát adómentes Közösségen belüli termékértékesítésnél, illetve egyéb, áfát felszámító ügyletnél, ha az ellenértéket nem fizették meg a teljesítésig?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "163. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\b15\\.?\\s*nap"], ["\\b8\\s*nap"]]
-    },
-    {
-      "id": "Q42",
-      "set": "nav2026",
-      "category": "chain",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Levonhatja-e az alanyi adómentes adóalany a beszerzéseit terhelő előzetesen felszámított adót?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "187. §" },
-        { "law": "ÁFA törvény", "section": "120. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q43",
-      "set": "nav2026",
-      "category": "chain",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Ha az adóalany év közben kezdi a tevékenységét, hogyan kell vizsgálni az alanyi adómentesség értékhatárát?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "188. §" },
-        { "law": "ÁFA törvény", "section": "189. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q44",
-      "set": "nav2026",
-      "category": "chain",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Különbözet szerinti adózásnál milyen beszerzési értékű termékekre nem alkalmazható a globális nyilvántartáson alapuló módszer?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "218. §" },
-        { "law": "ÁFA törvény", "section": "219. §" }
-      ],
-      "type": "multi_section",
-      "expected_patterns": [["\\b50000\\b", "\\b50\\s*ezer"]]
-    },
-    {
-      "id": "Q45",
-      "set": "nav2026",
-      "category": "definition",
-      "source": "NAV információs füzet 14 (2026.01.22.)",
-      "question": "Mi a csoportos áfaalanyiság, és kik lehetnek a csoport tagjai?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "8. §" },
-        { "law": "ÁFA törvény", "section": "8/A. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q46",
-      "set": "nav2026",
-      "category": "definition",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Mi minősül lakóingatlannak az áfa alkalmazásában?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "259. §" }
-      ],
-      "type": "single_section"
-    },
-    {
-      "id": "Q47",
-      "set": "nav2026",
-      "category": "definition",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Mi minősül bérbeadásnak az áfatörvény alkalmazásában?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "259. §" }
-      ],
-      "type": "single_section"
-    },
-    {
-      "id": "Q48",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Ha az adóalany adókötelessé teszi az ingatlan-bérbeadását, meddig köti ez a döntés, és mikorra kell bejelentenie?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "88. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["ötödik", "\\b5\\.\\s*(naptári\\s*)?év"], ["utolsó\\s*napj", "december\\s*31"]]
-    },
-    {
-      "id": "Q49",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Mennyi a fizetővendéglátó tételes átalányadója lakószobánként egy olyan településen, ahol a vendégéjszakák száma nem haladta meg a 2 milliót?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "57/A. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\b38400\\b", "38\\s*ezer\\s*400"]]
-    },
-    {
-      "id": "Q50",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Legfeljebb hány ingatlanban folytatható a fizetővendéglátás, hogy tételes átalányadózás választható legyen, és legfeljebb hány napig szállhat meg ugyanaz a vendég?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "57/A. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\bhárom\\b", "\\b3\\s*(db\\s*)?(ingatlan|lakás|magánszálláshely)"], ["\\b90\\s*nap"]]
-    },
-    {
-      "id": "Q51",
-      "set": "nav2026",
-      "category": "definition",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Ki minősül fizetővendéglátó tevékenységet folytató magánszemélynek?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "57/A. §" }
-      ],
-      "type": "single_section"
-    },
-    {
-      "id": "Q52",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Lakásbérbeadásnál 10 százalékos költséghányad választása esetén a bevétel hány százaléka a jövedelem?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "17. §" }
-      ],
-      "type": "single_section",
-      "expected_patterns": [["\\b90\\s*(%|százalék)"]]
-    },
-    {
-      "id": "Q53",
-      "set": "nav2026",
-      "category": "fact",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Bevételnek számít-e a bérlőre az igénybevétel arányában áthárított közüzemi díj?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "17. §" }
-      ],
-      "type": "single_section"
-    },
-    {
-      "id": "Q54",
-      "set": "nav2026",
-      "category": "chain",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Csökkentheti-e a lakás bérbeadója a bevételét a más településen bérelt lakása díjával, és milyen feltétellel?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "17. §" },
-        { "law": "SZJA törvény", "section": "46. §" }
-      ],
-      "type": "multi_section",
-      "expected_patterns": [["\\b90\\s*nap"]]
-    },
-    {
-      "id": "Q55",
-      "set": "nav2026",
-      "category": "chain",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Ha a bérlő kifizető, mi az adóelőleg alapja, ha a bérbeadó nem nyilatkozik a költségeiről, és legfeljebb mekkora költségről nyilatkozhat?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "46. §" },
-        { "law": "SZJA törvény", "section": "47. §" }
-      ],
-      "type": "multi_section",
-      "expected_patterns": [["\\b90\\s*(%|százalék)"], ["\\b50\\s*(%|százalék)"]]
-    },
-    {
-      "id": "Q56",
-      "set": "nav2026",
-      "category": "definition",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Mi minősül termőföld haszonbérbe adásának a személyi jövedelemadó szempontjából?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "3. §" }
-      ],
-      "type": "single_section"
-    },
-    {
-      "id": "Q57",
-      "set": "nav2026",
-      "category": "cross_law",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Magánszemély hosszú távra bérbe adja a lakását: hogyan adózik a bérleti díj a személyi jövedelemadóban, és kell-e utána áfát fizetnie?",
-      "relevant_sections": [
-        { "law": "SZJA törvény", "section": "17. §" },
-        { "law": "ÁFA törvény", "section": "86. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q58",
-      "set": "nav2026",
-      "category": "cross_law",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Közös tulajdonú ingatlan bérbeadásakor ki az áfa alanya, és hogyan oszlik meg a személyi jövedelemadó-kötelezettség?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "5. §" },
-        { "law": "SZJA törvény", "section": "4. §" }
-      ],
-      "type": "multi_section"
-    },
-    {
-      "id": "Q59",
-      "set": "nav2026",
-      "category": "cross_law",
-      "source": "NAV információs füzet 10 (2026.02.03.)",
-      "question": "Magánszálláshely-szolgáltatás esetén kell-e áfát fizetni, és milyen különleges személyi jövedelemadó-adózási mód választható?",
-      "relevant_sections": [
-        { "law": "ÁFA törvény", "section": "86. §" },
-        { "law": "SZJA törvény", "section": "57/A. §" }
-      ],
-      "type": "multi_section"
-    },
     {
       "id": "V01",
       "set": "vegleges",
@@ -1580,7 +1021,7 @@
     },
     {
       "id": "F21",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1592,7 +1033,7 @@
     },
     {
       "id": "F22",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1604,7 +1045,7 @@
     },
     {
       "id": "F23",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1617,7 +1058,7 @@
     },
     {
       "id": "F24",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1631,7 +1072,7 @@
     },
     {
       "id": "F25",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1645,7 +1086,7 @@
     },
     {
       "id": "F26",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1659,7 +1100,7 @@
     },
     {
       "id": "F27",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1673,7 +1114,7 @@
     },
     {
       "id": "F28",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1687,7 +1128,7 @@
     },
     {
       "id": "F29",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1701,7 +1142,7 @@
     },
     {
       "id": "F30",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1714,7 +1155,7 @@
     },
     {
       "id": "F31",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1728,7 +1169,7 @@
     },
     {
       "id": "F32",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1742,7 +1183,7 @@
     },
     {
       "id": "F33",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1756,7 +1197,7 @@
     },
     {
       "id": "F34",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1768,7 +1209,7 @@
     },
     {
       "id": "F35",
-      "set": "felsorolo2",
+      "set": "felsorolo",
       "category": "list",
       "type": "multi_section",
       "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
@@ -1777,6 +1218,255 @@
         { "law": "SZJA törvény", "section": "44/A. §" },
         { "law": "SZJA törvény", "section": "44/B. §" },
         { "law": "SZJA törvény", "section": "44/C. §" }
+      ]
+    },
+    {
+      "id": "N01",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hogyan változott 2016 és 2022 között, hogy a megállapított jövedelem hány százalékát kell figyelembe venni, ha a magánszemély maga köteles a szociális hozzájárulási adó megfizetésére?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "29. §" }
+      ],
+      "gold": "2016-ig 78%; 2017: 82%; 2018: 84%; 2020: 85%; 2021: 87%; 2022: 89%",
+      "expected_patterns": [["\\b78\\s*(%|százalék)"], ["\\b82\\s*(%|százalék)"], ["\\b84\\s*(%|százalék)"], ["\\b85\\s*(%|százalék)"], ["\\b87\\s*(%|százalék)"], ["\\b89\\s*(%|százalék)"]]
+    },
+    {
+      "id": "N02",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hogyan változik 2025 és 2027 között az átalányadózó egyéni vállalkozó általános költséghányada?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "53. §" }
+      ],
+      "gold": "2025-ig 40%; 2026: 45%; 2027: 50%",
+      "expected_patterns": [["\\b40\\s*(%|százalék)"], ["\\b45\\s*(%|százalék)"], ["\\b50\\s*(%|százalék)"]]
+    },
+    {
+      "id": "N03",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Mennyi volt 2023-ban, és mennyi 2024-től a diplomáciai képviselet tagjának személyes célra biztosított áfamentesség éves értékkerete?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "108. §" }
+      ],
+      "gold": "2023: 300 000 Ft; 2024-01-02-től: 600 000 Ft",
+      "expected_patterns": [["\\b300000\\b", "\\b300\\s*ezer"], ["\\b600000\\b", "\\b600\\s*ezer"]]
+    },
+    {
+      "id": "N04",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hány százalékot kellett alkalmazni 2011-ben, és mennyit 2012-től az általános adómérték esetén annak megállapításához, hogy az adót is tartalmazó összegből mennyi a fizetendő adó?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "83. §" }
+      ],
+      "gold": "2011: 20%; 2012-től: 21,26%",
+      "expected_patterns": [["\\b20\\s*(%|százalék)"], ["21,26\\s*(%|százalék)"]]
+    },
+    {
+      "id": "N05",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hogyan változott 2016 és 2024 között a munkába járás költségtérítéseként kilométerenként adómentesen adható összeg?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "25. §" }
+      ],
+      "gold": "2016-ig 9 Ft/km; 2017: 15 Ft/km; 2024: legfeljebb 30 Ft/km",
+      "expected_patterns": [["\\b9\\s*(forint|ft)"], ["\\b15\\s*(forint|ft)"], ["\\b30\\s*(forint|ft)"]]
+    },
+    {
+      "id": "N06",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hogyan változott 2010 és 2017 között, hogy mekkora társaságiadó-mérték mellett minősül egy állam alacsony adókulcsú államnak?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "3. §" }
+      ],
+      "gold": "2010: legfeljebb 12%; 2011: legfeljebb 10%; 2017: kevesebb mint 9%",
+      "expected_patterns": [["\\b12\\s*(%|százalék)"], ["\\b10\\s*(%|százalék)"], ["\\b9\\s*(%|százalék)"]]
+    },
+    {
+      "id": "N07",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Az önkéntes kölcsönös biztosító pénztári befizetések hány százalékáról rendelkezhetett a magánszemély 2010-ben, és hány százalékáról 2011-től?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "44/A. §" }
+      ],
+      "gold": "2010: 30%; 2011-től: 20%",
+      "expected_patterns": [["\\b30\\s*(%|százalék)"], ["\\b20\\s*(%|százalék)"]]
+    },
+    {
+      "id": "N08",
+      "set": "fuggetlen",
+      "category": "temporal",
+      "type": "single_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hogyan változott 2010 és 2016 között az ingó vagyontárgyak átruházásából származó jövedelem adójának az a része, amelyet nem kell megfizetni?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "58. §" }
+      ],
+      "gold": "2010: 50 ezer Ft; 2011: 32 ezer Ft; 2016: 30 ezer Ft",
+      "expected_patterns": [["\\b50000\\b", "\\b50\\s*ezer"], ["\\b32000\\b", "\\b32\\s*ezer"], ["\\b30000\\b", "\\b30\\s*ezer"]]
+    },
+    {
+      "id": "N09",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Külföldi szolgáltatótól igénybe vett szolgáltatásra előleget fizetek, és az adót nekem mint igénybevevőnek kell megfizetnem. Kell-e az előleg után adót megállapítani, és tartalmazza-e az előleg a fizetendő adót?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "59. §" },
+        { "law": "ÁFA törvény", "section": "140. §" }
+      ]
+    },
+    {
+      "id": "N10",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Ha a szolgáltatás után az igénybevevő az adófizetésre kötelezett, adóalanynak számít-e ebből a szempontból egy közösségi adószámmal rendelkező, de nem adóalany jogi személy?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "140. §" },
+        { "law": "ÁFA törvény", "section": "36. §" }
+      ]
+    },
+    {
+      "id": "N11",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Megváltoztathatom-e az elektronikus számla formátumát a megőrzési idő alatt, és milyen követelményeknek kell közben megfelelnie a számlának?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "179. §" },
+        { "law": "ÁFA törvény", "section": "168/A. §" }
+      ]
+    },
+    {
+      "id": "N12",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Adómentes-e egy ideiglenes behozatali eljárás alatt álló importált termék értékesítése, és mit ért a törvény termék importján?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "112. §" },
+        { "law": "ÁFA törvény", "section": "24. §" }
+      ]
+    },
+    {
+      "id": "N13",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Hol van a teljesítés helye termék Közösségen belüli beszerzésénél, ha a beszerző a magyar adószámát használta, de a terméket másik tagállamba szállították, és mely beszerzésekre vonatkozik ez?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "51. §" },
+        { "law": "ÁFA törvény", "section": "19. §" }
+      ]
+    },
+    {
+      "id": "N14",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Ki állapítja meg az adót, ha láncértékesítésben részt vevő kapcsolt vállalkozások egyetemleges felelőssége alapján kell adót fizetni?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "158. §" },
+        { "law": "ÁFA törvény", "section": "151. §" }
+      ]
+    },
+    {
+      "id": "N15",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Nyilvános árverés szervezőjeként hogyan számítom ki az adó alapját, és milyen százalékértékkel állapítom meg az árverési vevőre áthárított adó összegét?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "231. §" },
+        { "law": "ÁFA törvény", "section": "83. §" }
+      ]
+    },
+    {
+      "id": "N16",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Harmadik országból érkező kis értékű küldeménynél ki szedi be az adót a címzettől, és mi tartozik bele az importált termék adóalapjába?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "253/Y. §" },
+        { "law": "ÁFA törvény", "section": "75. §" }
+      ]
+    },
+    {
+      "id": "N17",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Külföldi pénznemben kapott bevételt milyen árfolyamon és melyik időpont szerint kell forintra átszámítani a jövedelem megállapításakor?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "5. §" },
+        { "law": "SZJA törvény", "section": "6. §" }
+      ]
+    },
+    {
+      "id": "N18",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Tételes költségelszámolást alkalmazó mezőgazdasági őstermelőként mekkora összegig számolhatom el a költségeimet, és milyen jogcímeken csökkenthetem előtte a bevételemet?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "22. §" },
+        { "law": "SZJA törvény", "section": "21. §" }
+      ]
+    },
+    {
+      "id": "N19",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Mi történik, ha átalányadózóként nem a szabályok szerint számítottam ki a jövedelmemet, és hogyan kell a jövedelmet a bevételből megállapítani?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "56. §" },
+        { "law": "SZJA törvény", "section": "53. §" }
+      ]
+    },
+    {
+      "id": "N20",
+      "set": "fuggetlen",
+      "category": "chain",
+      "type": "multi_section",
+      "source": "az adatbázisból (law_sections verziói, section_references), 2026-11-10; a v7 javítások (áfa-előtag, időtartam) megírása után, mérésük előtt",
+      "question": "Ingatlanlízingnél, ha a futamidő végén vételi joggal szerzem meg az ingatlant, mi számít a megszerzés időpontjának és az átruházásból származó bevételnek?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "63. §" },
+        { "law": "SZJA törvény", "section": "60. §" },
+        { "law": "SZJA törvény", "section": "61. §" }
       ]
     }
   ]

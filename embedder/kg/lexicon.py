@@ -258,6 +258,10 @@ def propagate_titles(sections):
 _AMOUNT_RE = re.compile(r"(?<![\d/])(\d{1,3}(?:[  .]\d{3})+|\d+)(?:,(\d+))?\s*(millió\s*|ezer\s*)?(forint[a-záéíóöőúüű]*|Ft)(?![a-záéíóöőúüű])")
 _PERCENT_RE = re.compile(r"(?<![\d/])(\d{1,3})(?:,(\d+))?\s*(%|százalék)")
 
+# időtartam: "15 napon belül", "6 hónapos" a sorszámos dátum
+_DURATION_RE = re.compile(r"(?<![\d/.,])(\d{1,4})\s*(?:naptári\s+|munka)?(nap|hónap)(?:on|os|ig|pal|ot|ra|nál|ja|i)?(?![a-záéíóöőúüű])")
+_DURATION_KIND = {"nap": "days", "hónap": "months"}
+
 _AMOUNT_MULT = {"millió": 1_000_000, "ezer": 1000}
 
 def _sentence(text, start, end, limit=320):
@@ -293,6 +297,10 @@ def extract_amounts(text):
             continue
         label = (f"{val:g}".replace(".", ",")) + "%"
         out.append({"kind": "percent", "value": val, "label": label, "sentence": _sentence(text, m.start(), m.end())})
+    for m in _DURATION_RE.finditer(text):
+        if int(m.group(1)):
+            out.append({"kind": _DURATION_KIND[m.group(2)], "value": int(m.group(1)), "label": f"{int(m.group(1))} {m.group(2)}",
+                        "sentence": _sentence(text, m.start(), m.end())})
     return out
 
 HUB_MAX_DF_RATIO = 0.10

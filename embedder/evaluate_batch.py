@@ -30,7 +30,8 @@ KG_VARIANTS = tuple(kg_search.KG_VARIANT_TYPES)
 MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
 
 TRIAD_KEYS = ["context_relevance", "groundedness", "answer_relevance"]
-QUESTION_SET = "alap"       # --question-set: alap  / all
+QUESTION_SET = "vegleges"   # --question-set: vegleges / felsorolo / fuggetlen / all
+QUESTION_IDS = None         # --questions: részmérés, csak ezek a kérdésazonosítók
 
 def set_out_dir(path):
     global OUT_DIR, GEN_FILE, SCORE_JSON, SCORE_CSV, REPORT_JSON, RETRIEVE_FILE, RETRIEVE_REPORT_JSON
@@ -104,6 +105,7 @@ def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)
         "rerank_model": rag.RERANK_MODEL,
         "rerank_max_length": rag.RERANK_MAX_LENGTH,
         "rerank_budget_candidates": rag.RERANK_BUDGET_CANDIDATES,
+        "seed_per_section": rag.SEED_PER_SECTION,
         "context_char_budget": rag.CONTEXT_CHAR_BUDGET,
         "repeats": repeats,
         "question_count": len(questions),
@@ -142,6 +144,8 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
     banner("1. kör — Generálás és retrieval-metrikák" if generate else "Csak retrieval (LLM nélkül)")
     corpus = sanity_check()
     questions_meta, questions = rm.load_questions(question_set=QUESTION_SET)
+    if QUESTION_IDS:
+        questions = [q for q in questions if q["id"] in QUESTION_IDS]
     pairs = runs(modes, variants, match_to)
     print(f"Kérdéssor: {len(questions)} kérdés, futások: {', '.join(label(m, v) for m, v in pairs)}, ismétlés: {repeats}")
 
@@ -153,6 +157,9 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
         prev = (old.get("rerank_model", "cross-encoder/ms-marco-MiniLM-L-6-v2"), old.get("rerank_max_length"))
         if prev != (rag.RERANK_MODEL, rag.RERANK_MAX_LENGTH):
             print(f"Hiba: a {path} rekordjai más rerankerrel készültek ({prev[0]}); új --out-dir kell.")
+            sys.exit(1)
+        if old.get("seed_per_section", False) != rag.SEED_PER_SECTION:
+            print(f"Hiba: a {path} rekordjai más seed-lépéssel készültek (seed_per_section: {old.get('seed_per_section', False)}); új --out-dir kell.")
             sys.exit(1)
         if old.get("question_set", "alap") != QUESTION_SET:
             print(f"Hiba: a {path} rekordjai a(z) {old.get('question_set', 'alap')} kérdéskészlettel készültek; új --out-dir kell.")
@@ -477,11 +484,13 @@ if __name__ == "__main__":
     parser.add_argument("--budget-from", default=None, help="retrieval.json, amelyből a rerank_matched a referencia hosszát veszi")
     parser.add_argument("--repeats", type=int, default=REPEATS)
     parser.add_argument("--out-dir", default=None, help="külön kimeneti könyvtár (füstteszthez)")
-    parser.add_argument("--question-set", choices=list(rm.QUESTION_SETS), default="alap", help="alap, vegleges, all")
+    parser.add_argument("--question-set", choices=list(rm.QUESTION_SETS), default="vegleges", help="vegleges, felsorolo, fuggetlen, all")
+    parser.add_argument("--questions", nargs="+", default=None, help="részmérés: csak ezek a kérdésazonosítók (pl. V14 V15)")
     args = parser.parse_args()
     if args.out_dir:
         set_out_dir(args.out_dir)
     QUESTION_SET = args.question_set
+    QUESTION_IDS = set(args.questions) if args.questions else None
     phase_args = (tuple(args.modes), args.repeats, tuple(args.kg_variant), tuple(args.match_to), args.budget_from)
 
     if args.phase == "retrieve":

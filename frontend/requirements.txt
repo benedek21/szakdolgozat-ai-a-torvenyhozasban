@@ -9,3 +9,4 @@ numpy<2
 pyarrow<18
 pgvector
 snowballstemmer
+networkx==3.3           # a hivatkozási háló láncai és csoportjai az Eredmények oldalon
