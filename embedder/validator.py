@@ -92,8 +92,7 @@ def _judge_num_ctx(prompt: str):
 def ask_llm_json(prompt: str):
     num_ctx = _judge_num_ctx(prompt)
     if num_ctx is None:
-        print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, "
-              f"max num_ctx {JUDGE_NUM_CTX_MAX})")
+        print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, " f"max num_ctx {JUDGE_NUM_CTX_MAX})")
         return None
     body = {
         "model": LLM_MODEL,
@@ -116,8 +115,7 @@ def ask_llm_json(prompt: str):
         try:
             return json.loads(result_text)
         except json.JSONDecodeError as e:
-            print(f"JSON parse hiba: {e} (prompt {len(prompt)} kar, num_ctx {num_ctx}, "
-                  f"beolvasott token {data.get('prompt_eval_count')})")
+            print(f"JSON parse hiba: {e} (prompt {len(prompt)} kar, num_ctx {num_ctx}, " f"beolvasott token {data.get('prompt_eval_count')})")
             return None
     except Exception as e:
         print(f"Hiba: {e}")
@@ -195,8 +193,4 @@ def score_groundedness_nli(context: str, answer: str):
 def validate(query: str, context: str, answer: str) -> dict:
     context_relevance = score_context_relevance(query, context)
     answer_relevance = score_answer_relevance(query, answer)
-    return {
-        "context_relevance": context_relevance,
-        "groundedness": score_groundedness_nli(context, answer),
-        "answer_relevance": answer_relevance
-    }
+    return {"context_relevance": context_relevance, "groundedness": score_groundedness_nli(context, answer), "answer_relevance": answer_relevance}

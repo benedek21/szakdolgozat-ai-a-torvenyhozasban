@@ -26,9 +26,7 @@ PART_RE = re.compile(
 CHAPTER_RE = re.compile(r'^([IVXLCDM]+(?:/[A-Z])?)\.\s*Fejezet$')
 
 # mellékletek kezdete
-ANNEX_HEAD_RE = re.compile(
-    r'\d+(?:/[A-Z])?\.\s*számú\s+melléklet\s+a[z]?\s.*törvényhez'
-)
+ANNEX_HEAD_RE = re.compile(r'\d+(?:/[A-Z])?\.\s*számú\s+melléklet\s+a[z]?\s.*törvényhez')
 
 # ismétlődő oldal fejléc címsora
 RUNNING_HEAD_RE = re.compile(r'^\d{4}\.\s*évi\s+[IVXLCDM]+\.\s*törvény$')
@@ -145,9 +143,7 @@ def extract_sections(pdf_path):
     probe = "".join(doc[i].get_text() for i in range(min(3, doc.page_count)))
     if NEW_FORMAT_MARKER not in probe:
         doc.close()
-        raise ValueError(
-            "Nem jó formátumú PDF"
-        )
+        raise ValueError("Nem jó formátumú PDF")
 
     sections = []
     current = None                                  # az éppen gyűjtött szakasz
@@ -172,8 +168,7 @@ def extract_sections(pdf_path):
                 size = max(s.get("size", 0) for s in spans)
                 if prev_kind == "section_title" and prev_title_pos:
                     ppno, py, psize = prev_title_pos
-                    title_continues = text[:1].islower() or (
-                        ppno == pno and 0 < y - py <= 1.6 * max(size, psize))
+                    title_continues = text[:1].islower() or (ppno == pno and 0 < y - py <= 1.6 * max(size, psize))
                 prev_title_pos = (pno, y, size)
             # a többsoros fejezetcím
             chapter_title_continues = kind == "chapter_title" and prev_kind == "chapter_title"
@@ -248,8 +243,7 @@ def process_pdfs(only_pending=True):
         versions = cursor.fetchall()
         total = len(versions)
         if total == 0:
-            print("Nincs feldolgozandó fájl "
-                  "(az összes verzió feldolgozásához: python parser.py --all)")
+            print("Nincs feldolgozandó fájl " "(az összes verzió feldolgozásához: python parser.py --all)")
             return
 
         ok_files = 0

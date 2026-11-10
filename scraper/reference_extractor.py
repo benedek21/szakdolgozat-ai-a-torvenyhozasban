@@ -5,10 +5,7 @@ from main import session, VERSION_DATES, CURRENT_FILTER
 
 RANGE_PATTERN = re.compile(r'(\d+)\s*[-–]\s*(\d+)\.\s*§')
 
-SECTION_REF_PATTERN = re.compile(
-    r'(?P<num>\d+(?:/[A-Z])?)\.\s*§'
-    r'(?P<tail>(?:\s*\(\d+\)\s*bek\.?)?(?:\s*[a-záéíóöőúüűA-Z0-9]\)\s*pont\w*)?)'
-)
+SECTION_REF_PATTERN = re.compile(r'(?P<num>\d+(?:/[A-Z])?)\.\s*§' r'(?P<tail>(?:\s*\(\d+\)\s*bek\.?)?(?:\s*[a-záéíóöőúüűA-Z0-9]\)\s*pont\w*)?)')
 
 CROSS_LAW_PATTERNS = [
     (re.compile(r'\báfa\s+tv\.?', re.IGNORECASE), "AFA"),
@@ -27,9 +24,7 @@ EXTERNAL_MARKER = re.compile(
 
 FOOTNOTE_AFTER_PAREN = re.compile(r'(\(\d+\))\d+')
 
-FOOTNOTE_BLOCK_START = re.compile(
-    r'\s\d+A\s+(?=.{0,80}(?:\d{4}\.\s*évi|\d{4}\s*:|törvénnyel|törvény\b))'
-)
+FOOTNOTE_BLOCK_START = re.compile(r'\s\d+A\s+(?=.{0,80}(?:\d{4}\.\s*évi|\d{4}\s*:|törvénnyel|törvény\b))')
 
 
 def normalize_section_number(num: str) -> str:
@@ -102,9 +97,8 @@ def extract_references_from_text(text: str, src_section_number: str, src_topic: 
     return refs
 
 def extract_all_references(all_versions=False, dry_run=False):
-    # all_versions=False: a ma hatályos szakaszok élei (a ma és később hatályos éleket újraírja)
-    # all_versions=True: historikus keresés; csak azokat a feldolgozott verziókat dolgozza fel, amelyeknek még
-    # nincs éle (additív: a meglévő éleket nem törli, nem írja felül)
+    # all_versions=False: a ma hatályos szakaszok élei 
+    # all_versions=True: historikus keresés - csak azokat a feldolgozott verziókat dolgozza fel, amelyeknek még nincs éle
     where = CURRENT_FILTER if not all_versions else """lv.processing_status IN ('extracted', 'processed')
               AND NOT EXISTS (SELECT 1 FROM section_references sr WHERE sr.src_version_id = lv.id)"""
     with session() as (conn, cursor):
@@ -136,25 +130,16 @@ def extract_all_references(all_versions=False, dry_run=False):
             for dst, dst_topic, ref_type, raw in refs:
                 type_stats[ref_type] = type_stats.get(ref_type, 0) + 1
                 total_edges += 1
-                rows_to_insert.append((
-                    law_id, sec_num, dst_topic, dst, ref_type, raw[:200], valid_from, valid_to, version_id
-                ))
+                rows_to_insert.append((law_id, sec_num, dst_topic, dst, ref_type, raw[:200], valid_from, valid_to, version_id))
                 if len(sample) < 30:
-                    sample.append({
-                        "src": f"{topic} {sec_num}",
-                        "dst": f"{dst_topic or topic} {dst}",
-                        "type": ref_type,
-                        "raw": raw[:60]
-                    })
+                    sample.append({"src": f"{topic} {sec_num}", "dst": f"{dst_topic or topic} {dst}", "type": ref_type, "raw": raw[:60]})
 
         if dry_run:
             print("Teszt mód: nincs mentés.")
         else:
             # idempotens mentés; a historikus mód csak új verziók éleit szúrja be
             if not all_versions:
-                cursor.execute(
-                    "DELETE FROM section_references WHERE valid_to IS NULL OR valid_to >= CURRENT_DATE;"
-                )
+                cursor.execute("DELETE FROM section_references WHERE valid_to IS NULL OR valid_to >= CURRENT_DATE;")
             cursor.executemany("""
                 INSERT INTO section_references
                     (law_id, src_section_number, dst_law_topic, dst_section_number,
@@ -181,8 +166,7 @@ def extract_all_references(all_versions=False, dry_run=False):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Hivatkozások kinyerése a section_references táblába")
-    ap.add_argument("--all-versions", action="store_true",
-                    help="az éllel még nem rendelkező régebbi/jövőbeli verziók is (additív, historikus keresés)")
+    ap.add_argument("--all-versions", action="store_true", help="az éllel még nem rendelkező régebbi/jövőbeli verziók is (additív, historikus keresés)")
     ap.add_argument("--dry-run", action="store_true", help="csak kiírja az eredményt, nem ment")
     args = ap.parse_args()
     extract_all_references(all_versions=args.all_versions, dry_run=args.dry_run)

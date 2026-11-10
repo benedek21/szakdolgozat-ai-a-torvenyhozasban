@@ -14,9 +14,8 @@ def section_hashes(cursor, version_id):
     return dict(cursor.fetchall())
 
 
-def run_gap_analysis(dry_run: bool = True):
+def run_gap_analysis():
     # összehasonlítja az egymást követő verziókat törvényenként és feltölti a section_changes táblát
-    # dry_run: csak megmutatja az eredményeket, nem menti el
     with session() as (conn, cursor):
         cursor.execute("SELECT id, short_name FROM laws ORDER BY id;")
         laws = cursor.fetchall()
@@ -45,8 +44,7 @@ def run_gap_analysis(dry_run: bool = True):
                 pair_changes = []
                 for sec_num in prev.keys() | curr.keys():
                     p, c = prev.get(sec_num), curr.get(sec_num)
-                    status = ("added" if sec_num not in prev else "removed" if sec_num not in curr
-                              else "unchanged" if p == c else "modified")
+                    status = ("added" if sec_num not in prev else "removed" if sec_num not in curr else "unchanged" if p == c else "modified")
                     pair_changes.append((law_id, sec_num, prev_id, curr_id, status, p, c))
 
                 pair_stats = {}
@@ -56,7 +54,7 @@ def run_gap_analysis(dry_run: bool = True):
                 print_counts(pair_stats, "    ")
                 law_changes.extend(pair_changes)
 
-            if not dry_run and law_changes:
+            if law_changes:
                 cursor.execute("DELETE FROM section_changes WHERE law_id = %s;", (law_id,))
                 cursor.executemany("""
                     INSERT INTO section_changes
@@ -69,18 +67,11 @@ def run_gap_analysis(dry_run: bool = True):
             print(f"\n  {law_name} összesítő:")
             print_counts(law_stats, "    ") 
 
-        print(f"\n{'=' * 60}")
-        print(f"    Végeredmény {'(Teszt mód - nincs mentés)' if dry_run else '(Mentve)'}")
-        print(f"{'=' * 60}")
         total = sum(total_stats.values())
-        print(f"Összes összehasonlított sor: {total}")
-        for status, label in [("unchanged", "Változatlan: "), ("modified", "Módosult:    "),
-                              ("added", "Hozzáadott:  "), ("removed", "Törölt:      ")]:
+        print(f"\nÖsszes összehasonlított sor: {total}")
+        for status, label in STATUS_LABELS:
             print(f"  {label}{total_stats[status]} ({100 * total_stats[status] / total if total else 0:.2f}%)")
-        if dry_run:
-            print(f"\nTeszt módban futott, az eredmények nem kerültek mentésre.")
 
 
 if __name__ == "__main__":
-    print("Éles futtatás - változások mentése:")
-    run_gap_analysis(dry_run=False)
+    run_gap_analysis()

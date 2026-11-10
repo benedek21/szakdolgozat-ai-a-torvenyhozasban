@@ -70,11 +70,9 @@ def paired_test(a, b):
     d = np.asarray(a, dtype=float) - np.asarray(b, dtype=float)
     wins, losses = int((d > 0).sum()), int((d < 0).sum())
     ties = len(d) - wins - losses
-    out = {"n": len(d), "mean_a": float(np.mean(a)), "mean_b": float(np.mean(b)), "mean_diff": float(d.mean()),
-           "wins": wins, "losses": losses, "ties": ties}
+    out = {"n": len(d), "mean_a": float(np.mean(a)), "mean_b": float(np.mean(b)), "mean_diff": float(d.mean()), "wins": wins, "losses": losses, "ties": ties}
     out["ci_low"], out["ci_high"] = bootstrap_ci(d)
-    out["wilcoxon_p"] = (float(stats.wilcoxon(d, zero_method="pratt", alternative="two-sided").pvalue)
-                         if wins + losses else None)
+    out["wilcoxon_p"] = (float(stats.wilcoxon(d, zero_method="pratt", alternative="two-sided").pvalue) if wins + losses else None)
     out["sign_p"] = float(stats.binomtest(wins, wins + losses, 0.5).pvalue) if wins + losses else None
     return out
 
@@ -115,8 +113,7 @@ def pair_table(records, pairs, metrics, value_of):
 
 def decide(rows, primary=PRIMARY):
     a, b = primary["pair"]
-    prim = [next((r for r in rows if (r["a"], r["b"]) == (a, b) and r["type"] == primary["type"]
-                  and r["metric"] == m), None) for m in primary["metrics"]]
+    prim = [next((r for r in rows if (r["a"], r["b"]) == (a, b) and r["type"] == primary["type"] and r["metric"] == m), None) for m in primary["metrics"]]
     if any(r is None for r in prim):
         return None
     for r, p in zip(prim, holm([r["wilcoxon_p"] for r in prim])):

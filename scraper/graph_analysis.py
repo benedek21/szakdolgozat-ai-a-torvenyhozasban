@@ -142,8 +142,7 @@ def save_metrics(cursor, metrics, d):
     return len(rows)
 
 def version_dates(cursor):
-    cursor.execute("SELECT DISTINCT valid_from FROM law_versions "
-                   "WHERE processing_status IN ('extracted', 'processed') ORDER BY 1;")
+    cursor.execute("SELECT DISTINCT valid_from FROM law_versions " "WHERE processing_status IN ('extracted', 'processed') ORDER BY 1;")
     return [r[0] for r in cursor.fetchall()]
 
 def run_graph_analysis(date=None, all_versions=False, dry_run=False):

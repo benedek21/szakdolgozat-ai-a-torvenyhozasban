@@ -31,8 +31,7 @@ def load_verified(path=VERIFIED_PATTERNS_FILE):
     """{(típus, forrás, cél, idézet): "minta#sorszám"}"""
     import csv
     with open(path, encoding="utf-8") as fh:
-        return {(r["type"], r["src"], r["dst"], r["evidence"]): r["verified_by"]
-                for r in csv.DictReader(fh, delimiter="\t")}
+        return {(r["type"], r["src"], r["dst"], r["evidence"]): r["verified_by"] for r in csv.DictReader(fh, delimiter="\t")}
 
 _SECTIONS_SQL = """
     WITH version_dates AS (
@@ -81,14 +80,12 @@ class KGBuilder:
     def node(self, key, node_type, label, law_id=None, section_number=None, **props):
         n = self.nodes.get(key)
         if n is None:
-            n = {"key": key, "type": node_type, "label": label, "law_id": law_id,
-                 "section_number": section_number, "props": {}}
+            n = {"key": key, "type": node_type, "label": label, "law_id": law_id, "section_number": section_number, "props": {}}
             self.nodes[key] = n
         n["props"].update({k: v for k, v in props.items() if v is not None})
         return n
 
-    def edge(self, src, dst, edge_type, method, weight=1.0, evidence=None,
-             source=None, **props):
+    def edge(self, src, dst, edge_type, method, weight=1.0, evidence=None, source=None, **props):
         if src == dst:
             return
         src_sec = source[1] if source else ""
@@ -126,8 +123,7 @@ class KGBuilder:
             # prioritás: törvényi értelmező rendelkezés > hatókörös definíció > rövidítés
             rank = {"definition": 0, "scoped_definition": 1, "abbreviation": 2}.get(origin, 3)
             if rank < props.get("definition_rank", 9):
-                props.update(definition=definition[:MAX_DEFINITION_CHARS], definition_rank=rank,
-                             definition_section=section, definition_scope=scope)
+                props.update(definition=definition[:MAX_DEFINITION_CHARS], definition_rank=rank, definition_section=section, definition_scope=scope)
         return key
 
     def build(self, sections, citations=()):
@@ -179,8 +175,7 @@ class KGBuilder:
                 label = ct[:1].upper() + ct[1:].lower() if ct.isupper() else ct
                 ck = self.add_concept(topic, law_id, label, "chapter_title", s["section_number"])
                 if ck:
-                    self.edge(sk, ck, "ABOUT", "structure", weight=CHAPTER_ABOUT_WEIGHT,
-                              source=(law_id, s["section_number"]), level="chapter")
+                    self.edge(sk, ck, "ABOUT", "structure", weight=CHAPTER_ABOUT_WEIGHT, source=(law_id, s["section_number"]), level="chapter")
 
     def _concepts(self, topic, secs):
         law_id = secs[0]["law_id"]
@@ -195,31 +190,24 @@ class KGBuilder:
                 for d in lx.extract_numbered_definitions(text):
                     ck = self.add_concept(topic, law_id, d["term"], "definition", num, d["definition"], scope)
                     if ck:
-                        self.edge(sk, ck, "DEFINES", "regex", evidence=d["definition"], source=src,
-                                  scope=scope, number=d["number"])
+                        self.edge(sk, ck, "DEFINES", "regex", evidence=d["definition"], source=src, scope=scope, number=d["number"])
             else:
                 for d in lx.extract_scoped_definitions(text):
-                    ck = self.add_concept(topic, law_id, d["term"], "scoped_definition", num,
-                                          d["definition"], d["scope"])
+                    ck = self.add_concept(topic, law_id, d["term"], "scoped_definition", num, d["definition"], d["scope"])
                     if ck:
-                        self.edge(sk, ck, "DEFINES", "regex", evidence=d["definition"], source=src,
-                                  scope=d["scope"])
+                        self.edge(sk, ck, "DEFINES", "regex", evidence=d["definition"], source=src, scope=d["scope"])
 
             for a in lx.extract_abbreviations(text):
                 if a["kind"] == "external_act":
                     ak = "act:" + " ".join(lx.term_stems(a["term"]))
                     self.node(ak, "external_act", a["term"], antecedent=a["antecedent"][:300])
-                    self.edge(sk, ak, "DEFINES", "regex", evidence=a["antecedent"], source=src,
-                              kind="abbreviation")
+                    self.edge(sk, ak, "DEFINES", "regex", evidence=a["antecedent"], source=src, kind="abbreviation")
                 else:
-                    ck = self.add_concept(topic, law_id, a["term"], "abbreviation", num,
-                                          a["antecedent"], a["scope"])
+                    ck = self.add_concept(topic, law_id, a["term"], "abbreviation", num, a["antecedent"], a["scope"])
                     if ck:
-                        self.edge(sk, ck, "DEFINES", "regex", evidence=a["antecedent"], source=src,
-                                  scope=a["scope"], kind="abbreviation")
+                        self.edge(sk, ck, "DEFINES", "regex", evidence=a["antecedent"], source=src, scope=a["scope"], kind="abbreviation")
 
-        titles = lx.propagate_titles([(s["section_number"], s.get("chapter"), s.get("section_title"))
-                                      for s in secs])
+        titles = lx.propagate_titles([(s["section_number"], s.get("chapter"), s.get("section_title")) for s in secs])
         for s in secs:
             t = titles.get(s["section_number"])
             if not t:
@@ -250,8 +238,7 @@ class KGBuilder:
                 sk = self.section_key(topic, s["section_number"])
                 for ck, cnt in found.items():
                     etype = "REFERS_TO" if ck.startswith("act:") else "MENTIONS"
-                    self.edge(sk, ck, etype, "lexicon", weight=float(cnt),
-                              source=(s["law_id"], s["section_number"]))
+                    self.edge(sk, ck, etype, "lexicon", weight=float(cnt), source=(s["law_id"], s["section_number"]))
                     df[ck] += 1
         self.n_sections = dict(n_docs)
         for k, n in self.nodes.items():
@@ -298,8 +285,7 @@ class KGBuilder:
             topic = lx.key_topic(k)
             for other, _cnt in self._matchers[topic].find(d).items():
                 if other != k and not other.startswith("act:"):
-                    self.edge(k, other, "DEFINED_USING", "lexicon",
-                              source=(n["law_id"], n["props"].get("definition_section")))
+                    self.edge(k, other, "DEFINED_USING", "lexicon", source=(n["law_id"], n["props"].get("definition_section")))
 
     def _same_term(self):
         by_stem = defaultdict(list)
@@ -324,8 +310,7 @@ class KGBuilder:
                 continue
             # a hivatkozott bekezdés/pont a forrásszakasz szövegéből
             targets = lx.citation_targets(content.get((law_id, src), ""), dst, topic_of.get(law_id), topic_of.get(dst_law))
-            self.edge(sk, dk, "CITES", "citation", weight=float(cnt), source=(law_id, src),
-                      **({"targets": targets} if targets else {}))
+            self.edge(sk, dk, "CITES", "citation", weight=float(cnt), source=(law_id, src), **({"targets": targets} if targets else {}))
         self.dangling_citations = missing
 
     def _amounts(self, by_law):
@@ -339,17 +324,14 @@ class KGBuilder:
                     linked = sorted(ck for ck in matcher.find(a["sentence"])
                                     if not ck.startswith("act:")
                                     and self.nodes[ck]["props"].get("idf", 0) >= AMOUNT_CONCEPT_MIN_IDF)
-                    self.edge(sk, ak, "STATES_AMOUNT", "regex", evidence=a["sentence"],
-                              source=(s["law_id"], s["section_number"]), concepts=linked[:8])
+                    self.edge(sk, ak, "STATES_AMOUNT", "regex", evidence=a["sentence"], source=(s["law_id"], s["section_number"]), concepts=linked[:8])
                     for ck in linked[:8]:
-                        self.edge(ak, ck, "AMOUNT_OF", "lexicon", evidence=a["sentence"],
-                                  source=(s["law_id"], s["section_number"]))
+                        self.edge(ak, ck, "AMOUNT_OF", "lexicon", evidence=a["sentence"], source=(s["law_id"], s["section_number"]))
 
     def stats(self):
         nt = Counter(n["type"] for n in self.nodes.values())
         et = Counter(f"{e['type']}/{e['method']}" for e in self.edges.values())
-        origins = Counter(o for n in self.nodes.values() if n["type"] == "concept"
-                          for o in n["props"].get("origins", []))
+        origins = Counter(o for n in self.nodes.values() if n["type"] == "concept" for o in n["props"].get("origins", []))
         with_def = sum(1 for n in self.nodes.values() if n["type"] == "concept" and n["props"].get("definition"))
         sections = [k for k, n in self.nodes.items() if n["type"] == "section"]
         mentioned = {e["src"] for e in self.edges.values() if e["type"] in ("MENTIONS", "ABOUT", "DEFINES")}
@@ -394,8 +376,7 @@ def write_db(conn, builder, snapshot_date, params, embeddings):
     node_rows = []
     for k, n in sorted(builder.nodes.items()):
         emb = embeddings.get(k)
-        node_rows.append((run_id, n["type"], k, n["label"], n["law_id"], n["section_number"],
-                          Json(n["props"]), str(emb) if emb else None))
+        node_rows.append((run_id, n["type"], k, n["label"], n["law_id"], n["section_number"], Json(n["props"]), str(emb) if emb else None))
     ids = execute_values(cur, """
         INSERT INTO kg_nodes (run_id, node_type, node_key, label, law_id, section_number, properties, embedding)
         VALUES %s RETURNING node_key, id;""", node_rows,
@@ -411,8 +392,7 @@ def write_db(conn, builder, snapshot_date, params, embeddings):
         VALUES %s;""", edge_rows, page_size=1000)
 
     stats = builder.stats()
-    cur.execute("UPDATE kg_runs SET status = 'ready', finished_at = now(), stats = %s WHERE id = %s;",
-                (Json(stats), run_id))
+    cur.execute("UPDATE kg_runs SET status = 'ready', finished_at = now(), stats = %s WHERE id = %s;", (Json(stats), run_id))
     conn.commit()
     cur.close()
     return run_id
@@ -460,8 +440,7 @@ def _print_cooccurrence(builder, top=15):
     rep = builder.cooc_report
     edges = builder.cooc_edges
     label = lambda key: builder.nodes[key]["label"]
-    print(f"\nEgyüttes előfordulási réteg ({kc.COOC_VERSION}): {rep['units']} egység, "
-          f"{rep['concepts_in_units']} fogalom szerepel egységben")
+    print(f"\nEgyüttes előfordulási réteg ({kc.COOC_VERSION}): {rep['units']} egység, " f"{rep['concepts_in_units']} fogalom szerepel egységben")
     print("  jelölt párok és szűrők:")
     names = {"candidates": "jelölt pár", "min_count": f"count >= {kc.MIN_COUNT}", "pmi_positive": "pmi > 0",
              "hub": f"hub-kizárás (df/szakasz > {kc.HUB_MAX_DF_RATIO})",
@@ -485,8 +464,7 @@ def _print_cooccurrence(builder, top=15):
         print(f"  RELATED-fokszám (éllel rendelkező fogalmak, n={len(with_edge)}): min {min(with_edge)} / "
               f"medián {statistics.median(with_edge)} / max {max(with_edge)}")
     print(f"  RELATED él nélküli fogalom: {len(concepts) - len(with_edge)} / {len(concepts)}")
-    print("  legnagyobb fokszámú fogalmak: " + ", ".join(
-        f"{label(c)} ({d})" for c, d in sorted(deg.items(), key=lambda x: (-x[1], x[0]))[:10]))
+    print("  legnagyobb fokszámú fogalmak: " + ", ".join(f"{label(c)} ({d})" for c, d in sorted(deg.items(), key=lambda x: (-x[1], x[0]))[:10]))
 
     print(f"\n  Top {top} él PMI szerint:")
     for e in sorted(edges, key=lambda e: (-e["pmi"], e["src"], e["dst"]))[:top]:

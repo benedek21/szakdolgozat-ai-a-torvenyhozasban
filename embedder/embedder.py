@@ -17,13 +17,8 @@ def get_device():
     print("GPU nem elérhető, CPU-n fut (lassabb)")
     return "cpu"
 
-def run_embedding(dry_run: bool = True):
-    # feltölti az embedding vektorokat a document_chunks táblába
-    # csak azokat a chunkokat dolgozza fel, amelyekhez még nincs vektor
-    # újrafuttatás esetén csak az új chunkokat vektorizálja
-    # args:
-    # dry_run: ha True, csak az első batch-et dolgozza fel és megmutatja az eredményt
-
+def run_embedding():
+    # feltölti az embedding vektorokat a document_chunks táblába; csak a vektor nélküli chunkokat dolgozza fel
     device = get_device()
 
     print(f"Modell betöltése: {MODEL_NAME}")
@@ -38,13 +33,9 @@ def run_embedding(dry_run: bool = True):
         reuse_src = """(SELECT DISTINCT ON (chunk_text) chunk_text, embedding FROM document_chunks
                         WHERE embedding IS NOT NULL ORDER BY chunk_text, id) s"""
         reuse_cond = "t.embedding IS NULL AND t.chunk_text = s.chunk_text"
-        if dry_run:
-            cursor.execute(f"SELECT count(*) FROM document_chunks t, {reuse_src} WHERE {reuse_cond};")
-            print(f"Átvehető embedding (azonos chunk_text): {cursor.fetchone()[0]}")
-        else:
-            cursor.execute(f"UPDATE document_chunks t SET embedding = s.embedding FROM {reuse_src} WHERE {reuse_cond};")
-            print(f"Átvett embedding (azonos chunk_text): {cursor.rowcount}")
-            conn.commit()
+        cursor.execute(f"UPDATE document_chunks t SET embedding = s.embedding FROM {reuse_src} WHERE {reuse_cond};")
+        print(f"Átvett embedding (azonos chunk_text): {cursor.rowcount}")
+        conn.commit()
 
         cursor.execute("""
             SELECT chunk_text, array_agg(id ORDER BY id)
@@ -61,46 +52,18 @@ def run_embedding(dry_run: bool = True):
             print("Nincs vektorizálandó chunk.")
             return
 
-        if dry_run:
-            chunks = chunks[:BATCH_SIZE]
-            print(f"Teszt mód: csak az első {len(chunks)} chunk feldolgozása.")
-
         processed = 0
         for batch_start in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[batch_start:batch_start + BATCH_SIZE]
-            ids = [row[1] for row in batch]
-
-            texts = [f"passage: {row[0]}" for row in batch]
-
-            embeddings = model.encode(
-                texts,
-                batch_size=BATCH_SIZE,
-                show_progress_bar=False,
-                normalize_embeddings=True  # cosine similarity-hez szükséges
-            )
-
-            if not dry_run:
-                for chunk_ids, embedding in zip(ids, embeddings):
-                    cursor.execute("""
-                        UPDATE document_chunks
-                        SET embedding = %s
-                        WHERE id = ANY(%s)
-                    """, (embedding.tolist(), chunk_ids))
-                conn.commit()
-
+            # normalize_embeddings: a cosine similarity-hez szükséges
+            embeddings = model.encode([f"passage: {row[0]}" for row in batch], batch_size=BATCH_SIZE, show_progress_bar=False, normalize_embeddings=True)
+            for (_text, chunk_ids), embedding in zip(batch, embeddings):
+                cursor.execute("UPDATE document_chunks SET embedding = %s WHERE id = ANY(%s)", (embedding.tolist(), chunk_ids))
+            conn.commit()
             processed += len(batch)
-            pct = 100 * processed / total
-            print(f"  [{processed}/{total}] {pct:.1f}% kész")
+            print(f"  [{processed}/{total}] {100 * processed / total:.1f}% kész")
 
-        print(f"\n{'=' * 60}")
-        print(f"Eredmény {'(Teszt mód - nincs mentés)' if dry_run else '(Mentve)'}")
-        print(f"{'=' * 60}")
-        print(f"Feldolgozott egyedi szövegek: {processed}")
-        print(f"Vektor dimenziók:     {embeddings.shape[1]}")
-
-        if dry_run:
-            print(f"\nTeszt módban futott. A vektorok nem lettek mentve.")
-            print(f"Az éles futtatáshoz: run_embedding(dry_run=False)")
+        print(f"\nFeldolgozott egyedi szövegek: {processed}, vektor dimenziók: {embeddings.shape[1]}")
 
     except Exception as e:
         print(f"Hiba történt: {e}")
@@ -112,5 +75,4 @@ def run_embedding(dry_run: bool = True):
             conn.close()
 
 if __name__ == "__main__":
-    print("Éles futtatás - vektorok mentése:")
-    run_embedding(dry_run=False)
+    run_embedding()

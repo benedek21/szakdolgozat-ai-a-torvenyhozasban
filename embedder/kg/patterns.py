@@ -77,8 +77,7 @@ def sentences(text):
         if _inside(m.start(), parens):
             continue
         w = re.search(r"(\S*)$", text[start:m.start()]).group(1)
-        if (w[-1:].isdigit() or _ROMAN_RE.fullmatch(w) or (len(w) == 1 and w.isupper())
-                or w.casefold() in _NO_SPLIT_ABBR or re.search(r"/[A-Z]+$", w)):
+        if (w[-1:].isdigit() or _ROMAN_RE.fullmatch(w) or (len(w) == 1 and w.isupper()) or w.casefold() in _NO_SPLIT_ABBR or re.search(r"/[A-Z]+$", w)):
             continue
         out.append(text[start:m.start() + 1])
         start = m.end()
@@ -120,8 +119,7 @@ def split_units(text):
                 sublead = f"{lead} {body[:subs[0].start()].strip()}".strip()
                 for k, sb in enumerate(subs):
                     send = subs[k + 1].start() if k + 1 < len(subs) else len(body)
-                    units.append(_unit(sent, para, [it.group(1), sb.group(1)], sublead,
-                                       body[sb.end():send].strip().rstrip(";,").strip()))
+                    units.append(_unit(sent, para, [it.group(1), sb.group(1)], sublead, body[sb.end():send].strip().rstrip(";,").strip()))
             sent += 1
     return units
 
@@ -149,12 +147,9 @@ class _Unit:
         self.masked, loose = _mask(t, self.junction)
         lead = t[:self.junction - 1].rstrip() if self.junction else ""
         colon = len(lead) - 1 if lead.endswith(":") else None
-        self.bounds = sorted([(m.start(), m.end()) for m in _BOUND_RE.finditer(t)
-                              if m.start() != colon and not self.is_masked(m.start(), m.end())] + loose)
-        self.matches = [(s, e, k) for s, e, k in matcher.find_spans(t)
-                        if not k.startswith("act:") and not self.is_masked(s, e)]
-        self.toks = [(m.start(), m.end(), m.group(0)) for m in lx.TOKEN_RE.finditer(t)
-                     if not self.is_masked(m.start(), m.end())]
+        self.bounds = sorted([(m.start(), m.end()) for m in _BOUND_RE.finditer(t) if m.start() != colon and not self.is_masked(m.start(), m.end())] + loose)
+        self.matches = [(s, e, k) for s, e, k in matcher.find_spans(t) if not k.startswith("act:") and not self.is_masked(s, e)]
+        self.toks = [(m.start(), m.end(), m.group(0)) for m in lx.TOKEN_RE.finditer(t) if not self.is_masked(m.start(), m.end())]
 
     def is_masked(self, s, e):
         return any(rs < e and s < re_ for rs, re_ in self.masked)
@@ -207,8 +202,7 @@ class _Unit:
     def _out(self, pattern, etype, src, dst, t0, t1):
         if src[0] == dst[0]:
             return ("same_concept", None, etype, None, None, pattern, t0, t1)
-        return ("ok", None, etype, src[0], dst[0], pattern,
-                min(t0, src[1], dst[1]), max(t1, src[2], dst[2]))
+        return ("ok", None, etype, src[0], dst[0], pattern, min(t0, src[1], dst[1]), max(t1, src[2], dst[2]))
 
     @staticmethod
     def _rej(reason, role, etype, pattern, t0, t1):
@@ -246,8 +240,7 @@ class _Unit:
         else:                                                         # "minősül Y-nak X"
             dat = [t for t in self.tokens_in(rs, ce) if _DATIVE_RE.search(t[2].casefold())][:1]
             if not dat:
-                return self._rej("no_role", "dst", "EXCLUDES" if neg else "SUBTYPE_OF",
-                                 "not_subtype" if neg else "subtype", t0, t1)
+                return self._rej("no_role", "dst", "EXCLUDES" if neg else "SUBTYPE_OF", "not_subtype" if neg else "subtype", t0, t1)
             y, why = self.ending_at(dat[0][1], rs)
             if y:
                 x_ranges = [(cs, t0), (y[2], ce)]       # a minősül és Y közti szavak Y bővítményei
@@ -326,8 +319,7 @@ def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
 def summarize(events):
     out = {}
     for ev in events:
-        p = out.setdefault(ev["pattern"], {"type": ev["type"], "sentences": set(), "ok": 0,
-                                           "edges": set(), "rejected": {}})
+        p = out.setdefault(ev["pattern"], {"type": ev["type"], "sentences": set(), "ok": 0, "edges": set(), "rejected": {}})
         p["sentences"].add((ev["topic"], ev["section_number"], ev["sent"]))
         if ev["status"] == "ok":
             p["ok"] += 1

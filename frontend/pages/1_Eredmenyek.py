@@ -13,8 +13,7 @@ st.set_page_config(page_title="Mérési eredmények · Jog(A)I", page_icon="§",
 EVAL_DIR = Path("/app/embedder/eval_out_vegleges_v2")
 REPORT = EVAL_DIR / "report.json"
 SCORES = EVAL_DIR / "scores.json"     # a bíró és az NLI-módszer neve ennek a metájában van
-MODES = {"rerank": "Rerank (alap)", "rerank_matched/kg": "Rerank, KG-méretű kontextus",
-         "graphrag": "Hivatkozási gráf", "kg/full": "Tudásgráf (kg)"}
+MODES = {"rerank": "Rerank (alap)", "rerank_matched/kg": "Rerank, KG-méretű kontextus", "graphrag": "Hivatkozási gráf", "kg/full": "Tudásgráf (kg)"}
 TYPES = {"ÖSSZES": "Összes kérdés", "multi_section": "Több szakaszos kérdések", "single_section": "Egy szakaszos kérdések"}
 # a döntés típusa lehet a paired_stats időbeli bontása is (a summaryben nincs ilyen kulcs, ezért nem választható)
 DEC_TYPES = {**TYPES, "nem_időbeli": "nem időbeli kérdések", "időbeli": "időbeli kérdések"}
@@ -74,8 +73,7 @@ def explain(t):
            f"{t['n']} kérdésből {t['wins']} kérdésnél a KG volt jobb, {t['losses']} kérdésnél a rerank, "
            f"{t['ties']} kérdésnél egyforma. ")
     if lo > 0:
-        out += (f"A konfidencia-intervallum teljes egészében nulla fölött van, és a korrigált p = {p:.3f} < 0,05: "
-                "az előny nem a véletlen műve.")
+        out += (f"A konfidencia-intervallum teljes egészében nulla fölött van, és a korrigált p = {p:.3f} < 0,05: " "az előny nem a véletlen műve.")
     elif hi < 0:
         out += "A konfidencia-intervallum teljesen nulla alatt van: az azonos méretű rerank megbízhatóan jobb."
     else:
@@ -84,8 +82,7 @@ def explain(t):
     return re.sub(r"(\d)\.(\d)", r"\1,\2", out)
 
 
-VERDICT_ICON = {"a KG jobban választ": "✅", "nem választható szét a méret-hatástól": "➖",
-                "a méret magyarázza, a rerank karakterenként jobb": "❌"}
+VERDICT_ICON = {"a KG jobban választ": "✅", "nem választható szét a méret-hatástól": "➖", "a méret magyarázza, a rerank karakterenként jobb": "❌"}
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -145,8 +142,7 @@ st.dataframe(df.style.format({**{c: "{:.3f}" for c in scores}, "Kontextus (kar.)
              .highlight_max(subset=scores, props="background-color:#1e3a5f"), use_container_width=True,
              column_config={c: st.column_config.Column(help=h) for c, h in COL_HELP.items()})
 st.caption("Az oszlopfejlécre állva rövid magyarázat jelenik meg. A legjobb érték oszloponként kiemelve.")
-long = df[[RETRIEVAL_COLS["recall@ctx"], RETRIEVAL_COLS["ndcg@10"], *TRIAD_COLS.values()]].reset_index().melt(
-    "Mód", var_name="Metrika", value_name="Érték")
+long = df[[RETRIEVAL_COLS["recall@ctx"], RETRIEVAL_COLS["ndcg@10"], *TRIAD_COLS.values()]].reset_index().melt("Mód", var_name="Metrika", value_name="Érték")
 st.altair_chart(alt.Chart(long).mark_bar().encode(
     x=alt.X("Metrika:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
     xOffset=alt.XOffset("Mód:N", sort=list(MODES.values())),
@@ -171,10 +167,8 @@ for col, mode in zip(cols, ("graphrag", "kg/full")):
         a.metric("Segített", f"{r.get('graph_helped_ratio', 0):.0%}",
                  help=f"A rekordok ennyi részében hozott a gráf olyan releváns szakaszt, amit a seedek nem "
                       f"({r.get('graph_helped_count')}/{s['n']}).")
-        b.metric("Behúzott releváns", f"{pulled_rel / reps:g}",
-                 help="A gráfból behúzott releváns szakaszok száma a teljes kérdéskészleten (egy ismétlésre).")
-        c.metric("Behúzott zaj", f"{pulled_noise / reps:g}",
-                 help="A gráfból behúzott, nem releváns szakaszok száma a teljes kérdéskészleten (egy ismétlésre).")
+        b.metric("Behúzott releváns", f"{pulled_rel / reps:g}", help="A gráfból behúzott releváns szakaszok száma a teljes kérdéskészleten (egy ismétlésre).")
+        c.metric("Behúzott zaj", f"{pulled_noise / reps:g}", help="A gráfból behúzott, nem releváns szakaszok száma a teljes kérdéskészleten (egy ismétlésre).")
         if total:
             st.progress(pulled_rel / total, text=f"Behúzott szakaszok pontossága: {pulled_rel / total:.0%}")
 
@@ -199,8 +193,7 @@ if dec:
         summary_text = ("A tudásgráf azonos kontextusméret mellett több releváns szakaszt hoz be, és jobb sorrendben: "
                         "az előny a gráf szerkezetéből jön, nem a nagyobb kontextusból.")
     elif not won:
-        summary_text = ("Egyik metrikán sem mutatható ki előny: a gráfos mód javulása a sima rerankhez képest a nagyobb "
-                        "kontextusnak tudható be.")
+        summary_text = ("Egyik metrikán sem mutatható ki előny: a gráfos mód javulása a sima rerankhez képest a nagyobb " "kontextusnak tudható be.")
     elif won == ["ndcg@10"]:
         summary_text = ("Azonos keretben a tudásgráf nagyjából ugyanannyi releváns szakaszt hoz be, mint a rerank, de "
                         "jobb helyre sorolja őket. A recall-előny a sima rerankhez képest tehát főleg a nagyobb "
@@ -209,8 +202,7 @@ if dec:
         summary_text = (f"A tudásgráf {', '.join(won)} szerint kimutathatóan jobb, {', '.join(lost)} szerint viszont nem "
                         "különböztethető meg az azonos méretű reranktől.")
     ok = dec["overall"].startswith("teljesül")
-    (st.success if ok else st.warning if dec["overall"].startswith("részleges") else st.error)(
-        f"**Eredmény: {dec['overall']}.** {summary_text}")
+    (st.success if ok else st.warning if dec["overall"].startswith("részleges") else st.error)(f"**Eredmény: {dec['overall']}.** {summary_text}")
 
     ci = pd.DataFrame(dec["tests"]).assign(label=lambda d: d["metric"].map(lambda m: METRIC_TEXT.get(m, (m,))[0]))
     base = alt.Chart(ci).encode(y=alt.Y("label:N", title=None, axis=alt.Axis(labelFontSize=12)))
@@ -286,8 +278,7 @@ with st.expander("Kategóriánként (feltáró, kis elemszám)"):
              "Groundedness": (s.get("triad") or {}).get("groundedness")}
             for cat, cname in CATS.items() for mode in MODES if (s := summary.get(f"cat:{cat}|{mode}"))]
     if crow:
-        st.dataframe(pd.DataFrame(crow).style.format(precision=3, na_rep="–"), use_container_width=True,
-                     hide_index=True)
+        st.dataframe(pd.DataFrame(crow).style.format(precision=3, na_rep="–"), use_container_width=True, hide_index=True)
     st.caption("Az időbeli kérdések a mai hatályállapotban futnak, a régi szövegverziót egyik mód sem látja. A kg "
                "időbeli változási blokkja a gráf korábbi futásaiban tárolt számértékeket teszi a kontextusba. "
                "5 kérdés: bemutatás, nem statisztikai állítás.")
@@ -299,13 +290,12 @@ if ABLATION.exists():
         arow = [{"Változat": k.split("|", 1)[1], **{lbl: v["retrieval"].get(m) for m, lbl in RETRIEVAL_COLS.items()}}
                 for k, v in abl.items() if k.startswith(f"{qtype}|kg/")]
         if arow:
-            st.dataframe(pd.DataFrame(arow).set_index("Változat").style.format(precision=3, na_rep="–"),
-                         use_container_width=True)
+            st.dataframe(pd.DataFrame(arow).set_index("Változat").style.format(precision=3, na_rep="–"), use_container_width=True)
         st.caption("A `full` az összes réteggel; a többi egy-egy réteget kapcsol ki (no_related: együttes előfordulási "
                    "élek, no_typed: típusos élek, no_concept_edges: minden fogalom–fogalom él, no_vector: vektoros "
                    "fogalomillesztés, no_cites: hivatkozási élek, no_cite_units: a hivatkozott bekezdés/pont chunkja helyett a "
                    "kérdéshez legközelebbi chunk, "
-                   "no_timeline: időbeli változási blokk nélkül, community_v1–v3: Leiden-közösségek mint jelöltforrás, alapból ki; no_community: a régi mérésekben a v1 nélküli `full`). A súlyok előre rögzítettek, a mérés után nem hangoltuk őket.")
+                   "no_timeline: időbeli változási blokk nélkül). A súlyok előre rögzítettek, a mérés után nem hangoltuk őket.")
 
 st.subheader("A hivatkozási gráf időben")
 gm = load_graph_series()
@@ -336,12 +326,10 @@ else:
             tooltip=[alt.Tooltip("datum:T", title="dátum", format="%Y-%m-%d"),
                      alt.Tooltip("ertek:Q", title=name, format=",.5~f")])
             .properties(title=name, height=170), use_container_width=True)
-    st.caption("Minden kis ábra saját függőleges skálát használ (nem nulláról indul): a változás iránya összevethető, "
-               "a nagysága a tengelyről olvasandó.")
+    st.caption("Minden kis ábra saját függőleges skálát használ (nem nulláról indul): a változás iránya összevethető, " "a nagysága a tengelyről olvasandó.")
 
     leaders = top["szakasz"].value_counts()
-    pick = st.multiselect("Szakaszok PageRankje (legfeljebb 3)", sorted(gm["szakasz"].unique()),
-                          default=list(leaders.index[:3]), max_selections=3)
+    pick = st.multiselect("Szakaszok PageRankje (legfeljebb 3)", sorted(gm["szakasz"].unique()), default=list(leaders.index[:3]), max_selections=3)
     if pick:
         pr = gm[gm["szakasz"].isin(pick)]
         st.altair_chart(alt.Chart(pr).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(

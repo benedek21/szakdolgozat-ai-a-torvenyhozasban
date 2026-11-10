@@ -45,8 +45,7 @@ def kg_graph(run_id):
     out_n = [{"id": i, "type": t, "key": k, "label": lbl, "law": topic, "section": sec, "definition": d, "df": df,
               "pagerank": pr, "degree": deg, "betweenness": bw}
              for i, t, k, lbl, topic, sec, d, df, pr, deg, bw in nodes]
-    out_e = [{"from": s, "to": d, "type": t, "method": m, "weight": w, "evidence": ev, "source": src}
-             for s, d, t, m, w, ev, src in edges]
+    out_e = [{"from": s, "to": d, "type": t, "method": m, "weight": w, "evidence": ev, "source": src} for s, d, t, m, w, ev, src in edges]
     return out_n, out_e
 
 
@@ -75,8 +74,7 @@ def citation_graph(day):
         return ids[(topic, sec)]
 
     for st_, ss, dt, ds, rt, raw, n in edges:
-        out_e.append({"from": node(st_, ss), "to": node(dt, ds), "type": rt.upper(), "method": "citation",
-                      "weight": n, "evidence": raw, "source": ss})
+        out_e.append({"from": node(st_, ss), "to": node(dt, ds), "type": rt.upper(), "method": "citation", "weight": n, "evidence": raw, "source": ss})
     return nodes, out_e
 
 
@@ -85,15 +83,13 @@ sb = st.sidebar
 kind = sb.radio("Gráf", ["Tudásgráf (KG)", "Hivatkozási gráf"])
 
 if kind == "Tudásgráf (KG)":
-    runs = query("SELECT id, snapshot_date, builder_version FROM kg_runs WHERE status = 'ready' "
-                 "ORDER BY snapshot_date DESC, id DESC;")
+    runs = query("SELECT id, snapshot_date, builder_version FROM kg_runs WHERE status = 'ready' " "ORDER BY snapshot_date DESC, id DESC;")
     if not runs:
         st.warning("Nincs kész (ready) KG-futás.")
         st.stop()
     today = datetime.date.today()
     default = next((i for i, r in enumerate(runs) if r[1] <= today), 0)
-    run = sb.selectbox("Futás", runs, index=default,
-                       format_func=lambda r: f"#{r[0]} · {r[1]} · {r[2]}" + (" (legutóbbi)" if r == runs[default] else ""))
+    run = sb.selectbox("Futás", runs, index=default, format_func=lambda r: f"#{r[0]} · {r[1]} · {r[2]}" + (" (legutóbbi)" if r == runs[default] else ""))
     nodes, edges = kg_graph(run[0])
     ntypes = [t for t in NODE_COLORS if any(n["type"] == t for n in nodes)]
     etypes = sorted({e["type"] for e in edges})
@@ -102,8 +98,7 @@ if kind == "Tudásgráf (KG)":
                            help="A MENTIONS (említés) élek alapból ki vannak kapcsolva: több ezer él, sűrű gombolyagot ad.")
     color_by = "type"
 else:
-    day = sb.date_input("Hatályossági dátum", datetime.date.today(), min_value=datetime.date(2010, 1, 1),
-                        max_value=datetime.date(2030, 12, 31))
+    day = sb.date_input("Hatályossági dátum", datetime.date.today(), min_value=datetime.date(2010, 1, 1), max_value=datetime.date(2030, 12, 31))
     nodes, edges = citation_graph(day)
     etypes = sorted({e["type"] for e in edges})
     sel_n = ["section"]

@@ -8,12 +8,7 @@ import streamlit as st
 import datetime
 from rag import ask_structured_stream
 
-st.set_page_config(
-    page_title="Jog(A)I",
-    page_icon="§",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+st.set_page_config(page_title="Jog(A)I", page_icon="§", layout="wide", initial_sidebar_state="expanded",)
 
 st.markdown("""
 <style>
@@ -305,18 +300,12 @@ with st.sidebar:
 
     selected_search_mode = st.selectbox(
         "Keresési mód",
-        options=["graphrag", "kg", "rerank", "hybrid", "dense", "mmr"],
+        options=["graphrag", "kg", "rerank", "dense"],
         index=0,
         help="A szemantikus keresés algoritmusának kiválasztása.",
     )
 
-    retrieval_limit = st.slider(
-        "Találatok száma",
-        min_value=2,
-        max_value=8,
-        value=5,
-        help="Hány jogszabályi szakaszt használjon a rendszer kontextusként.",
-    )
+    retrieval_limit = st.slider("Találatok száma", min_value=2, max_value=8, value=5, help="Hány jogszabályi szakaszt használjon a rendszer kontextusként.")
 
     law_filter_option = st.selectbox(
         "Törvényszűrő",
@@ -330,12 +319,7 @@ with st.sidebar:
     historical_search = st.toggle("Historikus keresés")
     search_date = None
     if historical_search:
-        search_date = st.date_input(
-            "Hatályossági dátum",
-            datetime.date.today(),
-            min_value=datetime.date(2010, 1, 1),
-            max_value=datetime.date(2030, 12, 31)
-        )
+        search_date = st.date_input("Hatályossági dátum", datetime.date.today(), min_value=datetime.date(2010, 1, 1), max_value=datetime.date(2030, 12, 31))
         st.info(f"Keresés: {search_date} állapot szerint")
         if selected_search_mode == "kg":
             st.caption("Tudásgráf-mód: ha a dátumig nincs kész KG-futás, a keresés rerankra vált vissza.")
@@ -393,8 +377,7 @@ def render_source_card(src: dict, show_text: bool = False):
         unsafe_allow_html=True)
 
 
-NODE_STYLE = {"seed": ('box', '#1e3a5f', '#3B82F6'), "graph": ('box', '#064e3b', '#10B981'),
-              "concept": ('ellipse', '#451a03', '#F59E0B')}
+NODE_STYLE = {"seed": ('box', '#1e3a5f', '#3B82F6'), "graph": ('box', '#064e3b', '#10B981'), "concept": ('ellipse', '#451a03', '#F59E0B')}
 LAW_LABEL = {"AFA": "ÁFA", "SZJA": "SZJA"}
 
 
@@ -417,8 +400,7 @@ def subgraph_dot(g: dict) -> str:
                 label = name + label[len(code):]
         label = label if len(label) <= 32 else label[:30] + "…"
         tip = n.get("why") or {"seed": "keresési találat", "concept": "illesztett fogalom"}.get(n["role"], "gráfból")
-        out.append(f'{_dot(n["key"])} [label={_dot(label)} shape={shape} fillcolor="{fill}" color="{line}" '
-                   f'tooltip={_dot(tip)}];')
+        out.append(f'{_dot(n["key"])} [label={_dot(label)} shape={shape} fillcolor="{fill}" color="{line}" ' f'tooltip={_dot(tip)}];')
     for e in shown_edges(g):
         style = 'style=dashed color="#404040"' if e["type"] == "MENTIONS" else ""
         label = "" if e["type"] in ("CITES", "MENTIONS") else f'label={_dot(e["type"])}'
@@ -534,8 +516,7 @@ def generate_response(prompt: str) -> dict:
         # gárda vagy üres találat: nincs generálás, nincsenek források
         answer = first.get("answer", "")
         st.markdown(answer)
-        return {"role": "assistant", "content": answer, "sources": first.get("sources") or [],
-                "triad": first.get("triad"), "stats": first.get("stats")}
+        return {"role": "assistant", "content": answer, "sources": first.get("sources") or [], "triad": first.get("triad"), "stats": first.get("stats")}
 
     captured = {}
 
@@ -547,8 +528,7 @@ def generate_response(prompt: str) -> dict:
                 captured.update(item)
 
     answer = st.write_stream(token_stream())
-    msg = {"role": "assistant", "content": answer, "sources": first["sources"],
-           "triad": captured.get("triad"), "stats": captured.get("stats")}
+    msg = {"role": "assistant", "content": answer, "sources": first["sources"], "triad": captured.get("triad"), "stats": captured.get("stats")}
     render_extras(msg)
     return msg
 

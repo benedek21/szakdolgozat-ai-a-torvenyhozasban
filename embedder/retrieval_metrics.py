@@ -21,11 +21,7 @@ def ranked_keys(sources):
     return [normalize_key(s.get("law_name"), s.get("paragraph")) for s in sources]
 
 def graph_keys(sources):
-    return [
-        normalize_key(s.get("law_name"), s.get("paragraph"))
-        for s in sources
-        if s.get("similarity") is None
-    ]
+    return [normalize_key(s.get("law_name"), s.get("paragraph")) for s in sources if s.get("similarity") is None]
 
 def recall_at_k(ranked, relevant, k):
     if not relevant:
@@ -49,11 +45,7 @@ def ndcg_at_k(ranked, relevant, k):
     # bináris relevancia: rel=1 ha releváns. IDCG = az ideális sorrend DCG-je
     if not relevant:
         return None
-    dcg = sum(
-        1.0 / math.log2(rank + 1)
-        for rank, key in enumerate(ranked[:k], start=1)
-        if key in relevant
-    )
+    dcg = sum(1.0 / math.log2(rank + 1) for rank, key in enumerate(ranked[:k], start=1) if key in relevant)
     ideal_hits = min(k, len(relevant))
     idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
     return dcg / idcg if idcg else None
@@ -92,11 +84,7 @@ def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VA
     relevant = relevant_set(relevant_sections)
     ranked = ranked_keys(sources)
 
-    metrics = {
-        "relevant_count": len(relevant),
-        "hit_count": len(ranked),
-        "mrr": mrr(ranked, relevant),
-    }
+    metrics = {"relevant_count": len(relevant), "hit_count": len(ranked), "mrr": mrr(ranked, relevant),}
     for k in k_values:
         metrics[f"recall@{k}"] = recall_at_k(ranked, relevant, k)
         metrics[f"precision@{k}"] = precision_at_k(ranked, relevant, k)
@@ -124,9 +112,7 @@ def summarize(metrics_list, k_values=K_VALUES):
         out[name] = mean([m.get(name) for m in metrics_list])
     out["graph_helped_count"] = sum(1 for m in metrics_list if m["graph"]["graph_helped"])
     out["graph_helped_ratio"] = out["graph_helped_count"] / len(metrics_list)
-    out["graph_pulled_relevant_total"] = sum(
-        m["graph"]["graph_pulled_relevant_count"] for m in metrics_list
-    )
+    out["graph_pulled_relevant_total"] = sum(m["graph"]["graph_pulled_relevant_count"] for m in metrics_list)
     out["graph_pulled_noise_total"] = sum(m["graph"]["graph_pulled_noise_count"] for m in metrics_list)
     return out
 

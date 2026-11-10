@@ -95,12 +95,10 @@ def section_components(idx, via):
     comps = [c for c in comps if c]
     isolated = sum(1 for c in comps if len(c) == 1)
     cross = sum(1 for c in comps if len({lx.key_topic(s) for s in c}) > 1)
-    return {"components": len(comps), "isolated_sections": isolated,
-            "largest": max(len(c) for c in comps), "components_spanning_both_laws": cross}
+    return {"components": len(comps), "isolated_sections": isolated, "largest": max(len(c) for c in comps), "components_spanning_both_laws": cross}
 
 def community_graph(idx):
-    keep = lambda k: idx.nodes[k]["type"] in ANALYSIS_NODE_TYPES and not (
-        idx.nodes[k]["type"] == "concept" and idx._too_generic(k))
+    keep = lambda k: idx.nodes[k]["type"] in ANALYSIS_NODE_TYPES and not (idx.nodes[k]["type"] == "concept" and idx._too_generic(k))
     g = nx.Graph()
     g.add_nodes_from(sorted(k for k in idx.nodes if keep(k)))
     for src in sorted(idx.out):
@@ -127,8 +125,7 @@ def leiden(g, initial=None):
             if n not in initial:
                 initial[n], nxt = nxt, nxt + 1
         init = [initial[n] for n in nodes]
-    part = leidenalg.find_partition(h, leidenalg.ModularityVertexPartition, weights="weight",
-                                    initial_membership=init, n_iterations=-1, seed=LEIDEN_SEED)
+    part = leidenalg.find_partition(h, leidenalg.ModularityVertexPartition, weights="weight", initial_membership=init, n_iterations=-1, seed=LEIDEN_SEED)
     return {n: part.membership[i] for i, n in enumerate(nodes)}, part.modularity
 
 def _compare(m1, m2, keys):
@@ -138,13 +135,11 @@ def _compare(m1, m2, keys):
         return None
     ids = lambda m: [{v: i for i, v in enumerate(sorted({m[k] for k in keys}, key=str))}[m[k]] for k in keys]
     a, b = ids(m1), ids(m2)
-    return {"n": len(keys), "nmi": round(ig.compare_communities(a, b, method="nmi"), 4),
-            "ari": round(ig.compare_communities(a, b, method="adjusted_rand"), 4)}
+    return {"n": len(keys), "nmi": round(ig.compare_communities(a, b, method="nmi"), 4), "ari": round(ig.compare_communities(a, b, method="adjusted_rand"), 4)}
 
 def chapter_of(idx):
     # szakasz -> közvetlen szülő a PART_OF él szerint
-    return {k: next((e["dst"] for e in idx.out[k] if e["type"] == "PART_OF"), lx.key_topic(k))
-            for k, n in idx.nodes.items() if n["type"] == "section"}
+    return {k: next((e["dst"] for e in idx.out[k] if e["type"] == "PART_OF"), lx.key_topic(k)) for k, n in idx.nodes.items() if n["type"] == "section"}
 
 def community_report(idx, g, membership, modularity):
     linked = {n for n in g.nodes if g.degree(n)}
@@ -197,8 +192,7 @@ def history(cur):
                      "warm_vs_union": _compare(warm, union_m, linked),
                      "warm_vs_chapters": _compare(warm, chap, linked & set(chap))})
         prev_warm, prev_cold, prev_linked = warm, cold, linked
-    return {"runs": len(runs), "union_nodes": union.number_of_nodes(), "union_edges": union.number_of_edges(),
-            "snapshots": rows}
+    return {"runs": len(runs), "union_nodes": union.number_of_nodes(), "union_edges": union.number_of_edges(), "snapshots": rows}
 
 def analyse(idx):
     g = to_digraph(idx, ANALYSIS_EDGE_TYPES)

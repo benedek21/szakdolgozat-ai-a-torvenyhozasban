@@ -3,11 +3,7 @@ import datetime
 def _law_maps(cursor):
     cursor.execute("SELECT id, topic, short_name FROM laws;")
     rows = cursor.fetchall()
-    return {
-        "topic_to_id": {t: i for i, t, _ in rows},
-        "id_to_topic": {i: t for i, t, _ in rows},
-        "name_to_id": {n: i for i, _, n in rows},
-    }
+    return {"topic_to_id": {t: i for i, t, _ in rows}, "id_to_topic": {i: t for i, t, _ in rows}, "name_to_id": {n: i for i, _, n in rows},}
 
 def section_key(node, maps):
     return f"section:{maps['id_to_topic'].get(node[0])}:{node[1]}"
@@ -25,16 +21,8 @@ def subgraph(seed_nodes, rows, edges, maps):
 def resolve_seed_nodes(cursor, seed_rows, maps=None):
     if maps is None:
         maps = _law_maps(cursor)
-    seeds, seen = [], set()
-    for row in seed_rows:
-        law_id = maps["name_to_id"].get(row[0])
-        if law_id is None:
-            continue
-        key = (law_id, row[3])
-        if key not in seen:
-            seen.add(key)
-            seeds.append(key)
-    return seeds
+    ids = maps["name_to_id"]
+    return list(dict.fromkeys((ids[row[0]], row[3]) for row in seed_rows if row[0] in ids))
 
 def _validity(alias="sr"):
     return (f"{alias}.valid_from <= %(d)s::date AND ({alias}.valid_to IS NULL OR {alias}.valid_to >= %(d)s::date)")
@@ -136,32 +124,14 @@ def expand_neighbours(cursor, seeds, target_date=None, hops=1, max_neighbours=8,
     ranking, pagerank = _pagerank_if_matching_snapshot(cursor, target_date)
     in_degree = {} if ranking == "pagerank" else _in_degree_map(cursor, target_date)
 
-    def sort_key(node):
-        hop, relation = candidates[node]
-        fo = pagerank.get(node, 0.0) if ranking == "pagerank" else in_degree.get(node, 0)
-        return (hop, -fo, -relation, node[0], node[1])
-
-    order = sorted(candidates.keys(), key=sort_key)[:max_neighbours]
-
-    neighbours = []
-    for node in order:
-        hop = candidates[node][0]
-        score = pagerank.get(node, 0.0) if ranking == "pagerank" else in_degree.get(node, 0)
-        neighbours.append((node[0], node[1], hop, score, ranking))
+    score = lambda node: pagerank.get(node, 0.0) if ranking == "pagerank" else in_degree.get(node, 0)
+    # sorrend: ugrásszám, fontosság, a seedekhez kötő élek száma
+    order = sorted(candidates, key=lambda n: (candidates[n][0], -score(n), -candidates[n][1], *n))[:max_neighbours]
+    neighbours = [(n[0], n[1], candidates[n][0], score(n), ranking) for n in order]
 
     keep = seed_set | set(order)
-    stats = {
-        "edges": [{"src": section_key(a, maps), "dst": section_key(b, maps), "type": "CITES"}
-                  for a, b in sorted(links) if a != b and a in keep and b in keep],
-        "seed_count": len(seeds),
-        "edges_scanned": edges_all,
-        "neighbours_found": len(candidates),
-        "neighbours_kept": len(neighbours),
-        "ranking": ranking,
-        "hops": hops,
-    }
-
-    return neighbours, stats
+    edges = [{"src": section_key(a, maps), "dst": section_key(b, maps), "type": "CITES"} for a, b in sorted(links) if a != b and a in keep and b in keep]
+    return neighbours, dict(empty, edges=edges, edges_scanned=edges_all, neighbours_found=len(candidates), neighbours_kept=len(neighbours), ranking=ranking)
 
 def _pagerank_if_matching_snapshot(cursor, target_date):
     cursor.execute("SELECT max(snapshot_date) FROM graph_metrics;")

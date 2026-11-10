@@ -74,8 +74,7 @@ def _append_recursive(chunks, text, limit):
             chunks.append(text)
         return
 
-    sentences = [piece for s in re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ])', text)
-                 for piece in _split_long(s, limit)]
+    sentences = [piece for s in re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ])', text) for piece in _split_long(s, limit)]
     current_chunk = ""
     prev_sentence = ""
 
@@ -138,8 +137,7 @@ def process_chunks(dry_run: bool = True, all_versions: bool = False):
     # dry_run: ha True, csak megmutatja az eredményeket, de nem menti el
 
     with session() as (conn, cursor):
-        print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter, "
-              f"{'minden verzió' if all_versions else 'ma hatályos'})")
+        print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter, " f"{'minden verzió' if all_versions else 'ma hatályos'})")
         sections = fetch_sections(cursor, all_versions=all_versions)
         print(f"Összesen {len(sections)} {'szakasz-verzió' if all_versions else 'jelenleg hatályos szakasz'}")
 
@@ -208,8 +206,7 @@ def process_chunks(dry_run: bool = True, all_versions: bool = False):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Szakaszok chunkolása a document_chunks táblába")
-    ap.add_argument("--all-versions", action="store_true",
-                    help="minden verzió chunkolása (historikus keresés); a meglévő chunkokhoz nem nyúl")
+    ap.add_argument("--all-versions", action="store_true", help="minden verzió chunkolása (historikus keresés); a meglévő chunkokhoz nem nyúl")
     ap.add_argument("--dry-run", action="store_true", help="csak kiírja az eredményt, nem ment")
     args = ap.parse_args()
     print(f"Chunker futtatás{' (Teszt mód)' if args.dry_run else ' - változások mentése'}:")

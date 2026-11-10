@@ -1,17 +1,29 @@
-# AI a törvényhozásban: Jogszabályi koherencia és mintázatok vizsgálata LLM-ekkel 
+# Magyar adójogszabályok hivatkozási hálózatának elemzése GraphRAG architektúrával
 
-**Ipari partner:** Nemzeti Adó- és Vámhivatal	
+A hatályos jogszabályi környezet – különös tekintettel a dinamikusan fejlődő hazai adójogi normákra – kiterjedt hierarchiával és sűrű belső hivatkozáshálózattal rendelkező szövegkorpuszt alkot. A jogszabályi szakaszok közötti keresztbeutalások és a módosításokból adódó historikus hatályossági állapotok felderítése komoly kihívást jelent a jogalkalmazók és a hagyományos informatikai visszakereső rendszerek számára. A tisztán szemantikus hasonlóságon alapuló vektoros visszakeresési eljárások korlátozottan képesek a jogi normák relációs struktúrájának és időbeli dimenziójának leképezésére. A tudásgráfok integrálásával működő GraphRAG architektúra hatékony keretet nyújthat a jogszabályi hivatkozáshálózatok modellezésére és a keresési kontextus strukturált bővítésére. 
 
-A modern jogrendszerekben a jogszabályok folytonos növekedése és azok folyamatos, időbeli változása olyan komplexitást eredményez, amely manuális módszerekkel már nem kezelhető hatékonyan. Gyakoriak a rejtett ellentmondások és a strukturális anomáliák. A projekt célja ezen problémák orvoslása a legújabb, lokálisan futtatható nagy nyelvi modellek (LLM-ek) és szemantikus elemzési módszerek alkalmazásával. A fejlesztés eredményeként egy olyan prototípus jön létre, amely képes jelezni a potenciális koherencia-hibákat, illetve segíti a felhasználót az adott ügyhöz kapcsolódó releváns jogszabályok megtalálásában. A hallgató feladata a témához kapcsolódó nemzetközi szakirodalom megismerése után a releváns jogszabályi adatbázisok beszerzése, tisztítása, szegmentálása, vizualizációja és előkészítése a tanításhoz. A kísérletezés és fejlesztés során széleskörű teszteket kell végezni különböző szövegbeágyazási (embedding) technikákkal, klaszterezési eljárásokkal, valamint modell-finomhangolást (fine-tuning) kell végrehajtani jogi szöveg segítségével. A folyamat magában foglalja a modellek tervezését és objektív kiértékelését is, végül pedig az elért eredmények precíz dokumentálása és prezentálása zárja a projektet. Elvárások a jelentkezővel szemben: - Középhaladó szintű Python programozási ismeret. - Elkötelezettség a gépi tanulás és az adatelemzés iránt. - A nemzetközi szakirodalom és dokumentációk feldolgozásához elengedhetetlen az olvasási szintű angol nyelvtudás. - Heti rendszerességű, kitartó munkavégzés. - Precíz forráskód és dokumentáció készítése, az etikus adatkezelési elvek szigorú betartása. A munka együttműködésben zajlik a Nemzeti Adó- és Vámhivatal (NAV) Mesterséges Intelligencia Munkacsoportjával, így a hallgató valós, ipari és közigazgatási problémák megoldásán dolgozhat.
+A hallgató feladatának a következőkre kell kiterjednie: 
 
-**BME VIK - Önálló laboratórium (vitmal01)**
+Szakirodalmi áttekintés keretében tanulmányozza a jogi informatikai szövegfeldolgozás korszerű módszereit, a GraphRAG- és tudásgráf-alapú információ-visszakeresést. 
+
+Dolgozza fel a kijelölt magyar adójogszabályi korpuszt (elsődlegesen a személyi jövedelemadóról és az általános forgalmi adóról szóló törvényt): nyerje ki a jogszabályi egységek (szakaszok, bekezdések) közötti hivatkozásokat, és építsen historikus állapotokat is kezelni képes gráfadatmodellt. 
+
+Elemezze a hivatkozási hálózat szerkezetét (pl. központi jogszabályhelyek, hivatkozási láncok és csoportok). 
+
+Tervezzen meg és implementáljon egy GraphRAG-alapú információ-visszakereső architektúrát. 
+
+Valósítson meg egy konténerizált, interaktív demonstrációs felületet, amely biztosítja a lekérdezések vizuális megjelenítését. 
+
+Dolgozzon ki kvantitatív kiértékelési és visszamérési metodikát a rendszer hatékonyságának igazolására, és mutassa be a megoldás működését. 
+
+Munkáját részletesen dokumentálja, és tegye közzé az implementációt reprodukálható formában (pl. GitHubon).  
+
+**BME VIK - Szakdolgozat (vitmal01)**
 
 **Készítette:** Horváth Benedek Ferenc ( NHIFES )
+Konzulens: dr. Gyires-Tóth Bálint
 
 ---
-
-## Projektleírás
-A modern jogrendszerekben a jogszabályok folytonos növekedése olyan komplexitást eredményez, amely manuális módszerekkel már nem kezelhető. A projekt célja egy olyan prototípus létrehozása lokálisan futtatható nagy nyelvi modellekkel (LLM), amely képes jelezni a potenciális koherencia-hibákat, és segíti a releváns jogszabályok megtalálásában.
 
 ## Technikai Architektúra
 A rendszer mikroszolgáltatás-alapú, konténerizált környezetben működik:
@@ -156,8 +168,6 @@ A tipográfia-alapú parser már eleve tiszta szöveget ad, így ez a lépés ma
 
 > **Kivett lépés — keresztbeutalások egységesítése.** A `normalize_cross_references` **ragokat vágott le**, és ezzel nyelvtanilag hibás szöveget hagyott a RAG-korpuszban: `"121. §-on alapul"` → `"121. § alapul"`, `"(4) bekezdésben meghatározott"` → `"(4) bek. meghatározott"`, `"161. §-ban nem szabályozott"` → `"161. § nem szabályozott"`. A hivatkozás-kinyerés **nem igényli**: a `reference_extractor.py` a `SECTION_REF_PATTERN` `num` csoportjából képzi a gráf-élt, ami a ragtól független — a normalizált `bek.` forma csak a `raw_match` diagnosztikai mezőt gazdagította. Az alkalmazott elv: a **tárolt szöveg legyen forráshű**, a normalizálást a fogyasztó végezze a saját olvasásán. A függvény azóta a kódból is kikerült.
 
-A szkript alapértelmezésben **azonnal ment** (`run_cleaning(dry_run=False)`). Ha előbb csak a változásokat akarod látni, a fájl végén állítsd `dry_run=True`-ra.
-
 ```bash
 docker compose run --rm scraper python data_analyzer.py
 ```
@@ -293,26 +303,14 @@ A teljes RAG pipeline egy fájlban. Természetes nyelvű kérdést kap, visszake
 
 **Hallucináció ellen:** `temperature=0.1` és determinisztikus küszöb-gárda: ha a legjobb koszinusz-hasonlóság `MIN_SIMILARITY = 0,78` alatt van, a rendszer nem generál, hanem elutasít. A korpuszon kívüli, de adó-témájú kérdéseket (0,80–0,84) ez nem szűri ki megbízhatóan.
 
-**Keresési módok** (`SEARCH_MODE` a fájl tetején, a felületen választóval):
+**Keresési módok** (a felületen választóval):
 
 | Mód | Működés |
 | :--- | :--- |
 | `dense` | tisztán vektoros koszinusz-hasonlóság |
-| `hybrid` | vektoros + kulcsszavas |
 | `rerank` | vektoros jelöltek + cross-encoder újrarangsorolás |
-| `mmr` | diverzitás-alapú válogatás |
 | `graphrag` | rerank seedek + a hivatkozási gráf szomszédai (`graph_rag.py`) |
 | `kg` | rerank seedek + a tudásgráf fogalmai, szakaszonként a kérdéshez legközelebbi chunk, 8 000 karakteres kerettel (`kg/search.py`) |
-
-Teszt kérdéssel:
-```bash
-docker compose run --rm embedder python rag.py "Hogyan kell meghatározni az adó alapját termékértékesítésnél?"
-```
-
-Vagy begépelt kérdéshez:
-```bash
-docker compose run --rm embedder python rag.py
-```
 
 ### `validator.py` — RAG Triad validáció
 Minden kérdés-válasz párt három metrika szerint értékel, hibrid architektúrával: 
@@ -324,7 +322,7 @@ Minden kérdés-válasz párt három metrika szerint értékel, hibrid architekt
 
 A Groundedness mérése lokális NLI modellel történik (`nli-window-v1`): a válasz minden mondata hipotézis, a premissza a kontextus átfedő, 381 tokenes ablaka (így a hosszú gráfos kontextus vége is számít, nem csak az első 512 token); mondatonként a legjobb ablak pontja (`entailment − 0,8·contradiction − 0,3·neutral`), a végső pont a mondatok átlaga. Az NLI a GPU-n fut, de csak a betöltött Ollama-modell kiürítése után, utána a VRAM felszabadul. A 2026-11-03 előtti groundedness-számok (zero-shot pipeline, amely a gráfos kontextusnál a választ le is vágta) érvénytelenek, lásd `munkanaplo.md`. A Context Relevance és Answer Relevance méréséhez Chain-of-Thought promptokat használ, amelyek először indoklást generálnak, majd abból adnak pontszámot.
 
-A validáció automatikusan fut minden kérdésnél (`SHOW_VALIDATION = True`), de kikapcsolható.
+A validáció a felületen kapcsolható be.
 
 ### Felület
 
@@ -339,7 +337,7 @@ A Streamlit-felület a http://localhost:8501 címen érhető el. A `rag.py` vagy
 A felület „Historikus keresés” kapcsolójával választott dátum `target_date`-ként megy a keresésbe; minden mód az azon a napon hatályos szövegből válaszol.
 
 - **Adat:** a `document_chunks` minden verzió szakaszait tartalmazza (`chunker.py --all-versions`, `embedder.py`), a `section_references` minden verzió hivatkozásait (`reference_extractor.py --all-versions`), és minden verzióváltás dátumára van `kg_runs` futás (`kg/build.py --date`).
-- **Szűrés:** a vektoros keresés (`search_dense`, `search_hybrid`, és az erre épülő `rerank`, `mmr`, `rerank_budget`) csak a dátumon hatályos verzió chunkjait adja: `valid_from <= dátum` és (`valid_to IS NULL` vagy `valid_to >= dátum`). A `graphrag` a dátumon hatályos hivatkozási éleket és szomszéd-szövegeket, a `kg` a dátumig kész legutóbbi futást használja.
+- **Szűrés:** a vektoros keresés (`search_dense`, és az erre épülő `rerank`, `rerank_budget`) csak a dátumon hatályos verzió chunkjait adja: `valid_from <= dátum` és (`valid_to IS NULL` vagy `valid_to >= dátum`). A `graphrag` a dátumon hatályos hivatkozási éleket és szomszéd-szövegeket, a `kg` a dátumig kész legutóbbi futást használja.
 - **Rangsor a `graphrag`-ban:** a PageRank csak akkor számít, ha van `graph_metrics` pillanatkép pontosan a dátumra; különben a futásidőben számolt be-fok dönt.
 - **Ellenőrzés:** a mai dátumra a visszakeresés a historikus adatok mellett bitre azonos a korábbival (a dátumfüggő `stats.graph.snapshot_matches` kivételével).
 
@@ -434,7 +432,7 @@ Ha a ma hatályos `document_chunks` 2 313, a `graph_metrics` 164, az azt jelenti
 * **Inkrementális vektorizálás** (`embedder.py`): csak az `embedding IS NULL` státuszú chunkokat dolgozza fel újra.
 
 ### RAG prototípus
-* **Szemantikus keresés:** négy keresési mód — dense, hybrid, rerank, MMR.
+* **Szemantikus keresés:** két vektoros keresési mód — dense, rerank.
 * **RAG rendszer** (`rag.py`): automatikus törvény-felismerés, hallucinációvédelem, lokális LLM Ollama-val.
 * **RAG Triad validáció** (`validator.py`): hibrid architektúra - Groundedness mérése lokális NLI modellel (mDeBERTa), Context Relevance és Answer Relevance Chain-of-Thought promptokkal LLM-mel.
 

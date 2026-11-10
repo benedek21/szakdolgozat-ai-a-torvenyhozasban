@@ -9,7 +9,7 @@ import re
 import math
 import datetime
 import threading
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 from kg import lexicon as lx
 from kg import patterns as kp
@@ -34,8 +34,6 @@ W_MENTION = 1.0
 W_AMOUNT = 1.0
 W_CITES = 1.5
 W_COOC = 1.5                     # a kérdés két fogalmáról együtt szóló szakasz
-W_COMMUNITY = 0.5                # a seeddel közös fogalom a Leiden-közösségen belül
-COMMUNITY_EDGE_TYPES = {"MENTIONS", "ABOUT", "DEFINES"}
 
 # a fogalom–fogalom élek közös típuskészlete: a kg.patterns és az együttes kg.cooccur, a felhasználási pontok erre szűrnek
 CONCEPT_EDGE_TYPES = kp.RELATION_EDGE_TYPES | {"RELATED"}
@@ -49,26 +47,13 @@ KG_VARIANT_TYPES = {
     "no_vector": CONCEPT_EDGE_TYPES,
     "no_cites": CONCEPT_EDGE_TYPES,
     "no_cite_units": CONCEPT_EDGE_TYPES,
-    "no_community": CONCEPT_EDGE_TYPES,
-    "community_v1": CONCEPT_EDGE_TYPES,
-    "community_v2": CONCEPT_EDGE_TYPES,
-    "community_v3": CONCEPT_EDGE_TYPES,
     "no_timeline": CONCEPT_EDGE_TYPES,
 }
 
-KG_VARIANT_SWITCHES = {
-    "no_vector": {"vector": False},
-    "no_cites": {"cites": False},
-    "no_cite_units": {"cite_units": False},
-    "no_community": {"community": False},      
-    "community_v1": {"community": True},
-    "community_v2": {"community": "v2"},
-    "community_v3": {"community": "v3"},
-    "no_timeline": {"timeline": False},
-}
+KG_VARIANT_SWITCHES = {"no_vector": {"vector": False}, "no_cites": {"cites": False}, "no_cite_units": {"cite_units": False}, "no_timeline": {"timeline": False}}
 
 def variant_switches(variant):
-    return {"vector": True, "cites": True, "cite_units": True, "community": False, "timeline": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
+    return {"vector": True, "cites": True, "cite_units": True, "timeline": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
 
 def chunk_matches_unit(body, unit):
     m = re.match(r"(?:\((\d+[a-z]?)\))?\s*(?:([a-z]{1,2})\))?$", unit)
@@ -78,8 +63,7 @@ def chunk_matches_unit(body, unit):
     return not point or re.search(rf"(?:^|[\s:;,]){point}\)\s(?!pont|alpont)", body) is not None
 
 def is_concept_edge(e, nodes):
-    return (e["type"] in CONCEPT_EDGE_TYPES and nodes.get(e["src"], {}).get("type") == "concept"
-            and nodes.get(e["dst"], {}).get("type") == "concept")
+    return (e["type"] in CONCEPT_EDGE_TYPES and nodes.get(e["src"], {}).get("type") == "concept" and nodes.get(e["dst"], {}).get("type") == "concept")
 
 
 class KGIndex:
@@ -100,10 +84,8 @@ class KGIndex:
             if n["type"] == "section":
                 self.sections_per_topic[lx.key_topic(k)] += 1
         self.topic_of_name = {n["label"]: lx.key_topic(k) for k, n in self.nodes.items() if n["type"] == "law"}
-        self.max_idf = max((n["props"].get("idf", 0) for n in self.nodes.values()
-                            if n["type"] == "concept"), default=1.0) or 1.0
-        self._matchers = {t: lx.matcher_from_nodes(lx.law_wide_concepts(self.nodes, t), self.nodes)
-                          for t in self.sections_per_topic}
+        self.max_idf = max((n["props"].get("idf", 0) for n in self.nodes.values() if n["type"] == "concept"), default=1.0) or 1.0
+        self._matchers = {t: lx.matcher_from_nodes(lx.law_wide_concepts(self.nodes, t), self.nodes) for t in self.sections_per_topic}
 
     def link_lexical(self, query, topic=None):
         topics = [topic] if topic in self._matchers else sorted(self._matchers)
@@ -154,53 +136,7 @@ class KGIndex:
                                         x[0]["src"], x[0]["dst"], x[0]["type"]))
         return inside, outside
 
-    def community_links(self, seeds):
-        com = lambda k: self.nodes[k].get("community")
-        sec_edge = lambda e: e["type"] in COMMUNITY_EDGE_TYPES and e["method"] != "structure"
-        out = []
-        for sk in sorted(seeds):
-            c0 = com(sk) if sk in self.nodes else None
-            if c0 is None:
-                continue
-            for ck in sorted({e["dst"] for e in self.out[sk] if sec_edge(e)}):
-                if self.nodes[ck]["type"] != "concept" or com(ck) != c0 or self._too_generic(ck):
-                    continue
-                out += [(e["src"], ck) for e in self.inc[ck]
-                        if sec_edge(e) and e["src"] != sk and com(e["src"]) == c0]
-        return sorted(set(out))
-
-    def community_links_v2(self, linked, inherit=False):
-        # szakasz -> (pont, testvérfogalom): q illesztett fogalom, c testvérfogalom (közös szakasz q-val), mind K-ban
-        com = lambda k: self.nodes[k].get("community")
-        sec_edge = lambda e: e["type"] in COMMUNITY_EDGE_TYPES and e["method"] != "structure"
-        size = Counter(n.get("community") for n in self.nodes.values())
-        real = lambda c: c is not None and size[c] > 1
-        best = {}
-        for q, w, _via in linked:
-            k = com(q)
-            if self._too_generic(q):
-                continue
-            q_edge = sec_edge
-            if inherit and not real(k):
-                about = lambda e: e["type"] == "ABOUT" and e["method"] == "structure"
-                coms = Counter(com(e["src"]) for e in self.inc[q] if about(e) and real(com(e["src"])))
-                k = min(coms, key=lambda c: (-coms[c], c)) if coms else None
-                q_edge = lambda e: sec_edge(e) or about(e)
-            if k is None:
-                continue
-            secs_q = {e["src"] for e in self.inc[q] if q_edge(e) and com(e["src"]) == k}
-            sibs = {e["dst"] for s in secs_q for e in self.out[s] if sec_edge(e)}
-            for c in sorted(sibs):
-                if c == q or self.nodes[c]["type"] != "concept" or com(c) != k or self._too_generic(c):
-                    continue
-                val = W_COMMUNITY * w * self.specificity(c)
-                for e in self.inc[c]:
-                    t = e["src"]
-                    if sec_edge(e) and com(t) == k and (t not in best or val > best[t][0]):
-                        best[t] = (val, c)
-        return best
-
-    def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES, cites=True, community=True):
+    def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES, cites=True):
         seeds = set(seed_keys)
         score = defaultdict(float)
         reasons = defaultdict(list)
@@ -227,8 +163,7 @@ class KGIndex:
                     add(f"section:{topic}:{e['source_section_number']}", W_AMOUNT * w, f"AMOUNT:{label}")
             for e in self.out[ck]:
                 scanned += 1
-                if e["type"] == "DEFINED_USING" or (is_concept_edge(e, self.nodes) and e["type"] != "RELATED"
-                                                    and e["type"] in types):
+                if e["type"] == "DEFINED_USING" or (is_concept_edge(e, self.nodes) and e["type"] != "RELATED" and e["type"] in types):
                     secondary.add(e["dst"])
 
         # közös kontextus: a hálózaton belüli fogalom–fogalom él minden szakasza
@@ -244,8 +179,7 @@ class KGIndex:
 
         # másodlagos fogalmak: előbb a definíciós és típusos szomszédok, utána a hálózaton kívüli RELATED-szomszédok
         secondary = sorted(secondary)
-        rel_out = sorted((x for x in outside if x[0]["type"] == "RELATED"),
-                         key=lambda x: (-self._strength(x[0]), x[1]))
+        rel_out = sorted((x for x in outside if x[0]["type"] == "RELATED"), key=lambda x: (-self._strength(x[0]), x[1]))
         extra = []
         for _e, other, _links in rel_out:
             if len(extra) == KG_MAX_SECONDARY:
@@ -265,15 +199,6 @@ class KGIndex:
                     if targets:
                         cite_units[other] += [u for u in targets if u not in cite_units[other]]
 
-        if community in ("v2", "v3"):
-            for sec, (val, ck) in sorted(self.community_links_v2(linked, inherit=community == "v3").items()):
-                scanned += 1
-                add(sec, val, f"COMMUNITY{community[1]}:{self.nodes[ck]['label']}")
-        elif community:
-            for sec, ck in self.community_links(seeds):
-                scanned += 1
-                add(sec, W_COMMUNITY * self.specificity(ck), f"COMMUNITY:{self.nodes[ck]['label']}")
-
         ranked = sorted(score, key=lambda s: (-score[s], s))
         candidates = [(s, round(score[s], 4), reasons[s]) for s in ranked]
         return candidates, secondary, scanned, dict(cite_units)
@@ -283,8 +208,7 @@ class KGIndex:
         for ck in concept_keys:
             p = self.nodes[ck]["props"]
             if p.get("definition") and p.get("definition_rank", 9) <= 1:
-                out.append((ck, p["definition_section"], f"[Fogalom] {self.nodes[ck]['label']}: "
-                            f"{p['definition'][:KG_DEF_MAX_CHARS]}"))
+                out.append((ck, p["definition_section"], f"[Fogalom] {self.nodes[ck]['label']}: " f"{p['definition'][:KG_DEF_MAX_CHARS]}"))
         return out
 
     def facts(self, concept_keys, allowed_sections=None):
@@ -301,9 +225,7 @@ class KGIndex:
                 sk = f"section:{topic}:{e['source_section_number']}"
                 if allowed_sections is not None and sk not in allowed_sections:
                     continue
-                out.append((sk,
-                            f"[Számszerű tény] {self.nodes[e['src']]['label']} — "
-                            f"{self.nodes[ck]['label']}: {e['evidence']}"))
+                out.append((sk, f"[Számszerű tény] {self.nodes[e['src']]['label']} — " f"{self.nodes[ck]['label']}: {e['evidence']}"))
         return out
 
     def relations(self, concept_keys, types=CONCEPT_EDGE_TYPES):
@@ -347,13 +269,10 @@ def load_index(cursor, run_id, snapshot_date=None):
         if run_id in _cache:
             return _cache[run_id]
         cursor.execute("""
-            SELECT n.node_key, n.node_type, n.label, n.law_id, n.section_number, n.properties, m.community_id
-            FROM kg_nodes n
-            LEFT JOIN kg_node_metrics m ON m.node_id = n.id AND m.run_id = n.run_id
-            WHERE n.run_id = %s;
+            SELECT n.node_key, n.node_type, n.label, n.law_id, n.section_number, n.properties
+            FROM kg_nodes n WHERE n.run_id = %s;
         """, (run_id,))
-        nodes = [{"key": k, "type": t, "label": l, "law_id": li, "section_number": s, "props": p or {},
-                  "community": c} for k, t, l, li, s, p, c in cursor.fetchall()]
+        nodes = [{"key": k, "type": t, "label": l, "law_id": li, "section_number": s, "props": p or {}} for k, t, l, li, s, p in cursor.fetchall()]
         cursor.execute("""
             SELECT s.node_key, d.node_key, e.edge_type, e.method, e.weight, e.evidence,
                    e.source_law_id, e.source_section_number, e.properties
@@ -490,8 +409,7 @@ def _split_key(section_key):
     _, topic, num = section_key.split(":", 2)
     return topic, num
 
-def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_date=None,
-              char_budget=KG_CHAR_BUDGET, variant=None):
+def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_date=None, char_budget=KG_CHAR_BUDGET, variant=None):
     if target_date is None:
         target_date = datetime.date.today()
     variant = variant or "full"
@@ -524,9 +442,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
 
     # 2. jelöltek
     seed_keys = [f"section:{idx.topic_of_name[row[0]]}:{row[3]}" for row in seeds if row[0] in idx.topic_of_name]
-    candidates, secondary, scanned, cite_units = idx.expand(seed_keys, linked, types, cites=switches["cites"], community=switches["community"])
-    stats["community"] = (any(n.get("community") is not None for n in idx.nodes.values())
-                          if switches["community"] else None)
+    candidates, secondary, scanned, cite_units = idx.expand(seed_keys, linked, types, cites=switches["cites"])
     if not switches["cite_units"]:
         cite_units = {}
     if topic:
@@ -534,8 +450,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     stats.update(edges_scanned=scanned, neighbours_found=len(candidates))
 
     concept_keys = [k for k, _, _ in linked]
-    sec_concepts = [k for k in dict.fromkeys(secondary)
-                    if k in idx.nodes and idx.nodes[k]["type"] == "concept" and k not in concept_keys]
+    sec_concepts = [k for k in dict.fromkeys(secondary) if k in idx.nodes and idx.nodes[k]["type"] == "concept" and k not in concept_keys]
     defs = idx.definitions(concept_keys + sec_concepts)[:KG_MAX_DEFINITIONS]
     rel_ranked = idx.relations(concept_keys, types)
     rels = [r for r in rel_ranked if r["status"] == "kept"]
@@ -623,8 +538,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
 
     why = {s: "; ".join(w[:3]) for s, _, w in candidates}
     sub = {}
-    for role, keys in (("seed", seed_keys), ("graph", [f"section:{idx.topic_of_name.get(r[0])}:{r[3]}" for r in rows]),
-                       ("concept", concept_keys)):
+    for role, keys in (("seed", seed_keys), ("graph", [f"section:{idx.topic_of_name.get(r[0])}:{r[3]}" for r in rows]), ("concept", concept_keys)):
         for k in keys:
             if k in idx.nodes and k not in sub:
                 n = idx.nodes[k]
@@ -633,8 +547,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     sub_edges = {(e["src"], e["dst"], e["type"]) for k in sub for e in idx.out[k]
                  if e["dst"] in sub and e["src"] != e["dst"]
                  and not (is_concept_edge(e, idx.nodes) and e["type"] not in types)}
-    stats.update(nodes=list(sub.values()),
-                 edges=[{"src": a, "dst": b, "type": t} for a, b, t in sorted(sub_edges)])
+    stats.update(nodes=list(sub.values()), edges=[{"src": a, "dst": b, "type": t} for a, b, t in sorted(sub_edges)])
     stats.update(used=bool(rows), fallback_rerank=not rows, neighbours_kept=kept,
                  definitions=n_defs, facts=n_facts, relations=n_rels, aux_rows=n_defs + n_facts,
                  chars_used=used, dangling=dangling,

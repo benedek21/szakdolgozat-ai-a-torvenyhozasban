@@ -39,18 +39,13 @@ def session():
             cursor.close()
             conn.close()
 
-LAW_TYPES = {
-    "afa": {"id": "2007_CXXVII_tv", "name": "ÁFA törvény", "topic": "AFA"},
-    "szja": {"id": "1995_CXVII_tv", "name": "SZJA törvény", "topic": "SZJA"},
-}
+LAW_TYPES = {"afa": {"id": "2007_CXXVII_tv", "name": "ÁFA törvény", "topic": "AFA"}, "szja": {"id": "1995_CXVII_tv", "name": "SZJA törvény", "topic": "SZJA"}}
 
 def get_connection():
-    retries = 5
-    while retries > 0:
+    for _ in range(5):
         try:
             return psycopg2.connect(DB_URL)
         except psycopg2.OperationalError:
-            retries -= 1
             print("Nem sikerült csatlakozni az adatbázishoz. Újrapróbálkozás...")
             time.sleep(10)
     raise Exception("Nem sikerült csatlakozni az adatbázishoz.")
@@ -107,15 +102,11 @@ def init_inventory():
 
         conn.commit()   # mappánként commit
 
-        cursor.execute(
-            "SELECT source_pdf_path FROM law_versions WHERE law_id = %s;", (law_id,)
-        )
+        cursor.execute("SELECT source_pdf_path FROM law_versions WHERE law_id = %s;", (law_id,))
         in_db = {r[0] for r in cursor.fetchall()}
         on_disk = {f"{folder}/{f}" for f in files}
 
-        print(f"\n{info['topic']}: {len(files)} PDF a lemezen | "
-              f"{len(in_db)} verzió a DB-ben "
-              f"(most beszúrva: {inserted}, már létezett: {already})")
+        print(f"\n{info['topic']}: {len(files)} PDF a lemezen | " f"{len(in_db)} verzió a DB-ben " f"(most beszúrva: {inserted}, már létezett: {already})")
 
         for p in sorted(in_db - on_disk):
             print(f"  Figyelem: a DB-ben szerepel, de a fájl nincs meg: {p}")

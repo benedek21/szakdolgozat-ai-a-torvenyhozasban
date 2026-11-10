@@ -112,8 +112,7 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
                     count[(x, y)] += 1
                     secs_of[(x, y)].add(s["section_number"])
                     if len(occ[(x, y)]) <= MAX_EVIDENCE_MORE:
-                        occ[(x, y)].append((s["section_number"], s.get("law_id"), u["path"], u["text"],
-                                            found[x], found[y]))
+                        occ[(x, y)].append((s["section_number"], s.get("law_id"), u["path"], u["text"], found[x], found[y]))
 
     pmi = pmi_weights(freq, count)
     stage = {"candidates": sorted(count)}

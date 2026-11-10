@@ -25,10 +25,7 @@ GENERIC_TITLES = {
     "hatályba léptető rendelkezések", "záró és átmeneti rendelkezések", "szabályok",
 }
 
-SCOPE_WORDS = {
-    "törvény": "law", "rész": "part", "fejezet": "chapter", "cím": "title",
-    "alcím": "title", "§": "section", "bekezdés": "paragraph",
-}
+SCOPE_WORDS = {"törvény": "law", "rész": "part", "fejezet": "chapter", "cím": "title", "alcím": "title", "§": "section", "bekezdés": "paragraph",}
 
 def tokens(text):
     return TOKEN_RE.findall(text or "")
@@ -80,8 +77,7 @@ class ConceptMatcher:
     def _word_ok(cls, tok, term, last):
         if tok == term:
             return True
-        return (last and len(term) >= cls.MIN_PREFIX and tok.startswith(term)
-                and len(tok) - len(term) <= cls.MAX_EXTRA)
+        return (last and len(term) >= cls.MIN_PREFIX and tok.startswith(term) and len(tok) - len(term) <= cls.MAX_EXTRA)
 
     def find(self, text, strict_case=True):        return Counter(key for _s, _e, key in self.find_spans(text, strict_case))
 
@@ -97,8 +93,7 @@ class ConceptMatcher:
                 n = len(stems)
                 if i + n > len(toks) or (i + n - 1) in suspended:
                     continue
-                if (strict_case and key in self._case_sensitive and not raw[i][:1].isupper()
-                        and not _i_adjective(raw[i], stems[0], self._labels[key])):
+                if (strict_case and key in self._case_sensitive and not raw[i][:1].isupper() and not _i_adjective(raw[i], stems[0], self._labels[key])):
                     continue
                 if all(self._word_ok(toks[i + j], stems[j], j == n - 1) for j in range(n)):
                     out.append((ms[i].start(), ms[i + n - 1].end(), key))
@@ -135,14 +130,11 @@ def proper_noun_concepts(concepts, texts):
                     continue                 # a kisbetűs -i képzős alak nem számít
                 counts[key][0] += upper
                 counts[key][1] += 1
-    return {k: (u, n) for k, (u, n) in counts.items()
-            if n >= PROPER_MIN_COUNT and u / n >= PROPER_MIN_SHARE}
+    return {k: (u, n) for k, (u, n) in counts.items() if n >= PROPER_MIN_COUNT and u / n >= PROPER_MIN_SHARE}
 
 _NUM_START_RE = re.compile(r"(?:(?<=[\s;.,])|^)(\d{1,3})(?:/([A-Z]))?\.")
 # a fogalom nem nyúlhat át a következő sorszámon
-_NUM_TERM_RE = re.compile(
-    rf"\s*(?:[a-z]\)\s*)?([{LETTERS}(](?:(?!\.\s*\d)[^:;§\n]){{0,110}}?):\s"
-)
+_NUM_TERM_RE = re.compile(rf"\s*(?:[a-z]\)\s*)?([{LETTERS}(](?:(?!\.\s*\d)[^:;§\n]){{0,110}}?):\s")
 
 def _plausible_term(term):
     words = term.split()
@@ -176,9 +168,7 @@ def is_definition_section(text):
     head = (text or "")[:300]
     return "alkalmazásában" in head and len(extract_numbered_definitions(text)) >= 5
 
-_SCOPED_RE = re.compile(
-    r"\b[Ee] (törvény|rész|fejezet|alcím|cím|§|bekezdés)(?:[^.:;()]{0,40}?)? alkalmazásában\s*:?\s*"
-)
+_SCOPED_RE = re.compile(r"\b[Ee] (törvény|rész|fejezet|alcím|cím|§|bekezdés)(?:[^.:;()]{0,40}?)? alkalmazásában\s*:?\s*")
 _LIST_ITEM_RE = re.compile(rf"(?:(?<=[\s;,])|^)([a-z]{{1,2}})\)\s*([{LETTERS}][^:;()§]{{1,90}}?):\s")
 _SINGLE_TERM_RE = re.compile(rf"^([{LETTERS}][^:;.()§]{{1,90}}?):\s")
 _PARA_RE = re.compile(r"\(\d+[a-z]?\)\s")
@@ -226,9 +216,7 @@ _ABBR_RE = re.compile(
     r"\((?:(?:[Ee] (törvény|fejezet|alcím|cím|§|bekezdés)) alkalmazásában\s*"
     r"(?:–[^()]{0,40}–\s*)?)?(?:a továbbiakban(?: együtt)?)?:\s*([^()]{1,80}?)\)"
 )
-_EXTERNAL_RE = re.compile(
-    r"(\btv\.|törvény|irányelv|rendelet|[Kk]ódex|\bvhr\.)\s*$|^Mód\d*\.?\s*(törvény)?$"
-)
+_EXTERNAL_RE = re.compile(r"(\btv\.|törvény|irányelv|rendelet|[Kk]ódex|\bvhr\.)\s*$|^Mód\d*\.?\s*(törvény)?$")
 _ACT_ABBR_RE = re.compile(rf"^[A-ZÁÉÍÓÖŐÚÜŰ][{LETTERS}]{{1,14}}\.(?:\s[{LETTERS}]{{1,6}}\.)?$")
 
 def classify_abbreviation(term):
@@ -248,8 +236,7 @@ def extract_abbreviations(text):
         scope = SCOPE_WORDS.get(m.group(1), "law") if m.group(1) else "law"
         antecedent = text[max(0, m.start() - 160):m.start()].strip()
         antecedent = re.split(r"[.;]\s", antecedent)[-1]
-        out.append({"term": term, "scope": scope, "antecedent": antecedent,
-                    "kind": classify_abbreviation(term)})
+        out.append({"term": term, "scope": scope, "antecedent": antecedent, "kind": classify_abbreviation(term)})
     return out
 
 def propagate_titles(sections):
@@ -268,9 +255,7 @@ def propagate_titles(sections):
             out[num] = (current, True) if current else None
     return out
 
-_AMOUNT_RE = re.compile(
-    r"(?<![\d/])(\d{1,3}(?:[  .]\d{3})+|\d+)(?:,(\d+))?\s*(millió\s*|ezer\s*)?(forint[a-záéíóöőúüű]*|Ft)(?![a-záéíóöőúüű])"
-)
+_AMOUNT_RE = re.compile(r"(?<![\d/])(\d{1,3}(?:[  .]\d{3})+|\d+)(?:,(\d+))?\s*(millió\s*|ezer\s*)?(forint[a-záéíóöőúüű]*|Ft)(?![a-záéíóöőúüű])")
 _PERCENT_RE = re.compile(r"(?<![\d/])(\d{1,3})(?:,(\d+))?\s*(%|százalék)")
 
 _AMOUNT_MULT = {"millió": 1_000_000, "ezer": 1000}
@@ -301,15 +286,13 @@ def extract_amounts(text):
         if value < 100:
             continue
         label = f"{value:,}".replace(",", " ").replace(".", ",") + " Ft"
-        out.append({"kind": "huf", "value": value, "label": label,
-                    "sentence": _sentence(text, m.start(), m.end())})
+        out.append({"kind": "huf", "value": value, "label": label, "sentence": _sentence(text, m.start(), m.end())})
     for m in _PERCENT_RE.finditer(text):
         val = float(f"{m.group(1)}.{m.group(2) or 0}")
         if val > 100:
             continue
         label = (f"{val:g}".replace(".", ",")) + "%"
-        out.append({"kind": "percent", "value": val, "label": label,
-                    "sentence": _sentence(text, m.start(), m.end())})
+        out.append({"kind": "percent", "value": val, "label": label, "sentence": _sentence(text, m.start(), m.end())})
     return out
 
 HUB_MAX_DF_RATIO = 0.10
@@ -328,8 +311,7 @@ def is_law_wide(props):
     return any(s not in ("section", "paragraph") for s in props.get("scopes", []))
 
 def law_wide_concepts(nodes, topic):
-    return [(k, n["label"]) for k, n in nodes.items()
-            if n["type"] == "concept" and k.startswith(f"concept:{topic}:") and is_law_wide(n["props"])]
+    return [(k, n["label"]) for k, n in nodes.items() if n["type"] == "concept" and k.startswith(f"concept:{topic}:") and is_law_wide(n["props"])]
 
 def matcher_from_nodes(items, nodes):
     return ConceptMatcher(items, {k for k, _ in items if nodes[k]["props"].get("case_sensitive")})
@@ -340,8 +322,7 @@ def matcher_from_nodes(items, nodes):
 _CITE_FOOTNOTE_BLOCK = re.compile(r"\s\d+A\s+(?=.{0,80}(?:\d{4}\.\s*évi|\d{4}\s*:|törvénnyel|törvény\b))")
 _CITE_FOOTNOTE_PAREN = re.compile(r"(\(\d+\))\d+")
 # a nagybetűs rövidített törvénynév külső jogszabály
-_CITE_EXTERNAL = re.compile(r"\d{4}\s*:\s*[IVXLCDM]+|\d{4}\.\s*évi|Vámkódex|\bcikk\b|(?-i:\b[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{1,4}\.\s*\d)",
-                            re.IGNORECASE)
+_CITE_EXTERNAL = re.compile(r"\d{4}\s*:\s*[IVXLCDM]+|\d{4}\.\s*évi|Vámkódex|\bcikk\b|(?-i:\b[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{1,4}\.\s*\d)", re.IGNORECASE)
 _CITE_CROSS = [(re.compile(r"\báfa\s+tv\.?", re.I), "AFA"), (re.compile(r"általános\s+forgalmi\s+adó", re.I), "AFA"),
                (re.compile(r"\bszja\s+tv\.?", re.I), "SZJA"), (re.compile(r"személyi\s+jövedelemadó", re.I), "SZJA")]
 _CITE_SEP = r"\s*(?:,|és|vagy|illetve|[–-])\s*"
@@ -356,8 +337,7 @@ def _cite_items(group, pattern):
     out = []
     for i, it in enumerate(items):
         out.append(it)
-        if i + 1 < len(items) and len(it) == 1 and len(items[i + 1]) == 1 and re.search(
-                rf"{re.escape(it)}\)\s*[–-]\s*{re.escape(items[i + 1])}\)", group):
+        if i + 1 < len(items) and len(it) == 1 and len(items[i + 1]) == 1 and re.search(rf"{re.escape(it)}\)\s*[–-]\s*{re.escape(items[i + 1])}\)", group):
             out += [chr(c) for c in range(ord(it) + 1, ord(items[i + 1]))]
     return out
 
@@ -381,7 +361,6 @@ def citation_targets(text, dst_section_number, src_topic, dst_topic):
         tail = _CITE_TAIL.match(text, hit.end())
         paras = _cite_items(tail.group("paras"), r"\((\d+[a-z]?)\)")
         pts = _cite_items(tail.group("subs"), r"([a-z]{2})\)") or _cite_items(tail.group("pts"), r"([a-z]{1,2})\)")
-        units = ([f"({p}) {x})" for p in paras for x in pts] if paras and pts else
-                 [f"({p})" for p in paras] if paras else [f"{x})" for x in pts])
+        units = ([f"({p}) {x})" for p in paras for x in pts] if paras and pts else [f"({p})" for p in paras] if paras else [f"{x})" for x in pts])
         out += [u for u in units if u not in out]
     return out

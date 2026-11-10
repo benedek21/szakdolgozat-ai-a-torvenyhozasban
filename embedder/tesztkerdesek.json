@@ -7,7 +7,9 @@
       "SZJA törvény": { "version_id": 47, "valid_from": "2026-10-01", "sections": 164 }
     },
     "type_values": ["single_section", "multi_section"],
-    "vegleges": "A végleges kérdéskészlet"
+    "vegleges": "A végleges kérdéskészlet",
+    "felsorolo": "Felsoroló kérdések (F01–F20), a community_v2 szabály rögzítése után írva (KG_TERV 15.1)",
+    "felsorolo2": "Független felsoroló kérdések (F21–F35), az A) közösség-szabály mérésére (KG_TERV 15.2)"
   },
   "questions": [
     {
@@ -1276,6 +1278,506 @@
         { "law": "ÁFA törvény", "section": "125. §" }
       ],
       "type": "multi_section"
+    },
+    {
+      "id": "F01",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen különös adózási módokat és különös szabályokat tartalmaz az áfatörvény egyes adóalanyokra vagy tevékenységekre?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "187. §" },
+        { "law": "ÁFA törvény", "section": "196/A. §" },
+        { "law": "ÁFA törvény", "section": "197. §" },
+        { "law": "ÁFA törvény", "section": "205. §" },
+        { "law": "ÁFA törvény", "section": "214. §" },
+        { "law": "ÁFA törvény", "section": "234. §" },
+        { "law": "ÁFA törvény", "section": "243/A. §" }
+      ]
+    },
+    {
+      "id": "F02",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen tőkejövedelmeket különböztet meg a személyi jövedelemadóról szóló törvény?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "65. §" },
+        { "law": "SZJA törvény", "section": "65/A. §" },
+        { "law": "SZJA törvény", "section": "65/B. §" },
+        { "law": "SZJA törvény", "section": "66. §" },
+        { "law": "SZJA törvény", "section": "67. §" },
+        { "law": "SZJA törvény", "section": "67/A. §" },
+        { "law": "SZJA törvény", "section": "67/B. §" },
+        { "law": "SZJA törvény", "section": "67/C. §" },
+        { "law": "SZJA törvény", "section": "68. §" }
+      ]
+    },
+    {
+      "id": "F03",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen adóalap-csökkentő kedvezményeket vehet igénybe egy magánszemély, és milyen sorrendben kell ezeket érvényesíteni?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "29/A. §" },
+        { "law": "SZJA törvény", "section": "29/C. §" },
+        { "law": "SZJA törvény", "section": "29/D. §" },
+        { "law": "SZJA törvény", "section": "29/E. §" },
+        { "law": "SZJA törvény", "section": "29/F. §" },
+        { "law": "SZJA törvény", "section": "29/H. §" }
+      ]
+    },
+    {
+      "id": "F04",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen vagyonátruházásokból származó jövedelemre vannak külön szabályok az szja-törvényben?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "58. §" },
+        { "law": "SZJA törvény", "section": "59. §" },
+        { "law": "SZJA törvény", "section": "62. §" },
+        { "law": "SZJA törvény", "section": "64/A. §" }
+      ]
+    },
+    {
+      "id": "F05",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen juttatásfajtákra tartalmaz külön adózási szabályt az szja-törvény, amelyeknél jellemzően a kifizetőt terheli az adó?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "69. §" },
+        { "law": "SZJA törvény", "section": "70. §" },
+        { "law": "SZJA törvény", "section": "71. §" },
+        { "law": "SZJA törvény", "section": "71/A. §" },
+        { "law": "SZJA törvény", "section": "72. §" }
+      ]
+    },
+    {
+      "id": "F06",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen esetekben mentes az áfa alól a termék importja?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "93. §" },
+        { "law": "ÁFA törvény", "section": "94. §" },
+        { "law": "ÁFA törvény", "section": "95. §" },
+        { "law": "ÁFA törvény", "section": "97. §" }
+      ]
+    },
+    {
+      "id": "F07",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen esetekben mentes az áfa alól, ha a termék a Közösség területén kívülre kerül?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "98. §" },
+        { "law": "ÁFA törvény", "section": "99. §" },
+        { "law": "ÁFA törvény", "section": "100. §" },
+        { "law": "ÁFA törvény", "section": "101. §" },
+        { "law": "ÁFA törvény", "section": "102. §" }
+      ]
+    },
+    {
+      "id": "F08",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Mely nemzetközi közlekedéshez kapcsolódó ügyletek mentesek az áfa alól?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "103. §" },
+        { "law": "ÁFA törvény", "section": "104. §" },
+        { "law": "ÁFA törvény", "section": "105. §" },
+        { "law": "ÁFA törvény", "section": "106. §" }
+      ]
+    },
+    {
+      "id": "F09",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen szolgáltatásokra vonatkozik különös szabály a teljesítés helyét illetően?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "38. §" },
+        { "law": "ÁFA törvény", "section": "39. §" },
+        { "law": "ÁFA törvény", "section": "40. §" },
+        { "law": "ÁFA törvény", "section": "41. §" },
+        { "law": "ÁFA törvény", "section": "42. §" },
+        { "law": "ÁFA törvény", "section": "43. §" },
+        { "law": "ÁFA törvény", "section": "44. §" },
+        { "law": "ÁFA törvény", "section": "45. §" },
+        { "law": "ÁFA törvény", "section": "45/A. §" },
+        { "law": "ÁFA törvény", "section": "46. §" }
+      ]
+    },
+    {
+      "id": "F10",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Ki fizeti az áfát az egyes ügylettípusoknál, és milyen különleges esetekben lesz valaki adófizetésre kötelezett?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "138. §" },
+        { "law": "ÁFA törvény", "section": "142. §" },
+        { "law": "ÁFA törvény", "section": "143. §" },
+        { "law": "ÁFA törvény", "section": "145. §" },
+        { "law": "ÁFA törvény", "section": "146. §" },
+        { "law": "ÁFA törvény", "section": "147. §" },
+        { "law": "ÁFA törvény", "section": "150. §" }
+      ]
+    },
+    {
+      "id": "F11",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Hogyan határozza meg az áfatörvény az adó alapját a különböző ügylettípusoknál?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "65. §" },
+        { "law": "ÁFA törvény", "section": "72. §" },
+        { "law": "ÁFA törvény", "section": "74. §" }
+      ]
+    },
+    {
+      "id": "F12",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Mikor keletkezik az adófizetési kötelezettség az egyes ügylettípusoknál?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "55. §" },
+        { "law": "ÁFA törvény", "section": "56. §" },
+        { "law": "ÁFA törvény", "section": "62. §" },
+        { "law": "ÁFA törvény", "section": "64. §" }
+      ]
+    },
+    {
+      "id": "F13",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen különös áfaszabályok vonatkoznak a befektetési arany értékesítésére?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "236. §" },
+        { "law": "ÁFA törvény", "section": "237. §" },
+        { "law": "ÁFA törvény", "section": "240. §" },
+        { "law": "ÁFA törvény", "section": "242. §" },
+        { "law": "ÁFA törvény", "section": "243. §" }
+      ]
+    },
+    {
+      "id": "F14",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Miben térnek el az áfaszabályok az utazásszervezési szolgáltatásnál az általános szabályoktól?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "208. §" },
+        { "law": "ÁFA törvény", "section": "209. §" },
+        { "law": "ÁFA törvény", "section": "210. §" },
+        { "law": "ÁFA törvény", "section": "211. §" },
+        { "law": "ÁFA törvény", "section": "212. §" }
+      ]
+    },
+    {
+      "id": "F15",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen szabályok vonatkoznak a mezőgazdasági tevékenységet folytató adóalany kompenzációs felárára?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "200. §" },
+        { "law": "ÁFA törvény", "section": "201. §" },
+        { "law": "ÁFA törvény", "section": "202. §" },
+        { "law": "ÁFA törvény", "section": "203. §" },
+        { "law": "ÁFA törvény", "section": "204. §" }
+      ]
+    },
+    {
+      "id": "F16",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen egyéb jövedelemtípusokra tartalmaz külön adózási szabályt az szja-törvény a vegyes jövedelmek között?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "73. §" },
+        { "law": "SZJA törvény", "section": "74/A. §" },
+        { "law": "SZJA törvény", "section": "75. §" },
+        { "law": "SZJA törvény", "section": "76. §" }
+      ]
+    },
+    {
+      "id": "F17",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen esetekben keletkezik adóköteles jövedelem, ha a magánszemély értékpapírhoz vagy értékpapírra vonatkozó joghoz jut?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "77/A. §" },
+        { "law": "SZJA törvény", "section": "77/B. §" },
+        { "law": "SZJA törvény", "section": "77/C. §" }
+      ]
+    },
+    {
+      "id": "F18",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen adózási módok közül választhat az egyéni vállalkozó a személyi jövedelemadóban?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "49/A. §" },
+        { "law": "SZJA törvény", "section": "49/B. §" },
+        { "law": "SZJA törvény", "section": "50. §" }
+      ]
+    },
+    {
+      "id": "F19",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Milyen jövedelmek tartoznak az összevont adóalapba?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "16. §" },
+        { "law": "SZJA törvény", "section": "24. §" },
+        { "law": "SZJA törvény", "section": "28. §" },
+        { "law": "SZJA törvény", "section": "29. §" }
+      ]
+    },
+    {
+      "id": "F20",
+      "set": "felsorolo",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, §-tartományok), 2026-11-09; F01–F05 a struct2026-vázlat E01–E05-je",
+      "question": "Mi csökkentheti az összevont adóalap adóját, és milyen korlát vonatkozik ezekre a kedvezményekre?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "35. §" },
+        { "law": "SZJA törvény", "section": "39. §" }
+      ]
+    },
+    {
+      "id": "F21",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Hol van a termékértékesítés teljesítési helye, ha a terméket elfuvarozzák, és ha nem?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "25. §" },
+        { "law": "ÁFA törvény", "section": "26. §" }
+      ]
+    },
+    {
+      "id": "F22",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen adómértékek vannak az áfatörvényben, és melyik időpontban érvényes adómértéket kell alkalmazni?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "82. §" },
+        { "law": "ÁFA törvény", "section": "84. §" }
+      ]
+    },
+    {
+      "id": "F23",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen tevékenységek mentesek az áfa alól közérdekű jellegükre vagy egyéb sajátosságukra tekintettel?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "85. §" },
+        { "law": "ÁFA törvény", "section": "86. §" },
+        { "law": "ÁFA törvény", "section": "87. §" }
+      ]
+    },
+    {
+      "id": "F24",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Mikor mentes az áfa alól a termék Közösségen belüli értékesítése, beszerzése és fuvarozása?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "89. §" },
+        { "law": "ÁFA törvény", "section": "90. §" },
+        { "law": "ÁFA törvény", "section": "91. §" },
+        { "law": "ÁFA törvény", "section": "92. §" }
+      ]
+    },
+    {
+      "id": "F25",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Mikor keletkezik az adólevonási jog, mikor korlátozott, és mikor enyészik el?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "119. §" },
+        { "law": "ÁFA törvény", "section": "124. §" },
+        { "law": "ÁFA törvény", "section": "125. §" },
+        { "law": "ÁFA törvény", "section": "137. §" }
+      ]
+    },
+    {
+      "id": "F26",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Hogyan állapítja meg az adóalany az áfát, és hogyan kell elszámolni az adóalap vagy a levonható adó utólagos változását?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "153. §" },
+        { "law": "ÁFA törvény", "section": "153/A. §" },
+        { "law": "ÁFA törvény", "section": "153/B. §" },
+        { "law": "ÁFA törvény", "section": "153/C. §" }
+      ]
+    },
+    {
+      "id": "F27",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Mikor kell számlát, illetve nyugtát kibocsátani, és mikor lehet ez alól mentesülni?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "159. §" },
+        { "law": "ÁFA törvény", "section": "165. §" },
+        { "law": "ÁFA törvény", "section": "166. §" },
+        { "law": "ÁFA törvény", "section": "167. §" }
+      ]
+    },
+    {
+      "id": "F28",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen nyilvántartási kötelezettségeket ír elő az áfatörvény?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "180. §" },
+        { "law": "ÁFA törvény", "section": "182. §" },
+        { "law": "ÁFA törvény", "section": "183/A. §" },
+        { "law": "ÁFA törvény", "section": "183/B. §" }
+      ]
+    },
+    {
+      "id": "F29",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen feltételekkel és hogyan választható a pénzforgalmi elszámolás az áfában?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "196/A. §" },
+        { "law": "ÁFA törvény", "section": "196/B. §" },
+        { "law": "ÁFA törvény", "section": "196/C. §" },
+        { "law": "ÁFA törvény", "section": "196/D. §" }
+      ]
+    },
+    {
+      "id": "F30",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen különös áfaszabályok vonatkoznak a használt ingóságokra, a műalkotásokra és a régiségekre?",
+      "relevant_sections": [
+        { "law": "ÁFA törvény", "section": "213. §" },
+        { "law": "ÁFA törvény", "section": "214. §" },
+        { "law": "ÁFA törvény", "section": "228. §" }
+      ]
+    },
+    {
+      "id": "F31",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen általános szabályok vonatkoznak az szja-ban a jövedelem kiszámítására, az adó mértékére és az adókötelezettség keletkezésére?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "4. §" },
+        { "law": "SZJA törvény", "section": "7. §" },
+        { "law": "SZJA törvény", "section": "8. §" },
+        { "law": "SZJA törvény", "section": "9. §" }
+      ]
+    },
+    {
+      "id": "F32",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Hogyan kell a személyi jövedelemadót megállapítani, bevallani és megfizetni?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "11. §" },
+        { "law": "SZJA törvény", "section": "12/B. §" },
+        { "law": "SZJA törvény", "section": "13. §" },
+        { "law": "SZJA törvény", "section": "15. §" }
+      ]
+    },
+    {
+      "id": "F33",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Hogyan kell az szja-előleget megállapítani és megfizetni?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "46. §" },
+        { "law": "SZJA törvény", "section": "47. §" },
+        { "law": "SZJA törvény", "section": "48. §" },
+        { "law": "SZJA törvény", "section": "49. §" }
+      ]
+    },
+    {
+      "id": "F34",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Hogyan határozzák meg az összevont adóalap adóját, és beszámítható-e a külföldön megfizetett adó?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "31. §" },
+        { "law": "SZJA törvény", "section": "32. §" }
+      ]
+    },
+    {
+      "id": "F35",
+      "set": "felsorolo2",
+      "category": "list",
+      "type": "multi_section",
+      "source": "a törvény szerkezetéből (fejezetek, alcímek), 2026-11-09, az A) szabály (KG_TERV 15.2) rögzítése előtt",
+      "question": "Milyen esetekben rendelkezhet a magánszemély az adójáról pénztári, nyugdíj-előtakarékossági vagy nyugdíjbiztosítási befizetései alapján?",
+      "relevant_sections": [
+        { "law": "SZJA törvény", "section": "44/A. §" },
+        { "law": "SZJA törvény", "section": "44/B. §" },
+        { "law": "SZJA törvény", "section": "44/C. §" }
+      ]
     }
   ]
 }

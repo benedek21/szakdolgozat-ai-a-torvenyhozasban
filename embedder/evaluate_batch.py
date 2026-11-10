@@ -56,8 +56,7 @@ def context_digest(ctx):
     return len(ctx), hashlib.sha1(ctx.encode("utf-8")).hexdigest()
 
 def budget_lookup(records):
-    return {(record_label(r), r["repeat"], r["question_id"]): r["context_chars"]
-            for r in records if r.get("context_chars") is not None}
+    return {(record_label(r), r["repeat"], r["question_id"]): r["context_chars"] for r in records if r.get("context_chars") is not None}
 
 def char_budget(mode, variant, repeat, qid, lookup):
     if mode == "rerank_budget":
@@ -67,8 +66,7 @@ def char_budget(mode, variant, repeat, qid, lookup):
     ref = label(*MATCH_REFS[variant])
     budget = lookup.get((ref, repeat, qid), lookup.get((ref, 1, qid)))
     if budget is None:
-        print(f"Hiba: a {label(mode, variant)} kerete hiányzik ({ref}, {qid}); a referencia-mód fusson előbb, "
-              f"vagy add meg a --budget-from fájlt.")
+        print(f"Hiba: a {label(mode, variant)} kerete hiányzik ({ref}, {qid}); a referencia-mód fusson előbb, " f"vagy add meg a --budget-from fájlt.")
         sys.exit(1)
     return budget
 
@@ -187,10 +185,8 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
                     continue
                 if generate:
                     print(f"  [{step}/{total}] {q['id']} ({q['type']}) {q['question'][:50]}...")
-                budget = char_budget(mode, variant, repeat, q["id"],
-                                     external if external is not None else budget_lookup(records))
-                kw = {"search_mode": search_mode_of(mode), "kg_variant": variant if mode == "kg" else None,
-                      "char_budget": budget}
+                budget = char_budget(mode, variant, repeat, q["id"], external if external is not None else budget_lookup(records))
+                kw = {"search_mode": search_mode_of(mode), "kg_variant": variant if mode == "kg" else None, "char_budget": budget}
                 t0 = time.time()
                 if generate:
                     result = rag.ask_structured(q["question"], run_validation=False, **kw)
@@ -204,8 +200,7 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
                     context = "" if r["guard"] else rag.build_context(r["results"])
                 elapsed = time.time() - t0
                 ctx_chars, ctx_sha1 = context_digest(context)
-                retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=graph_stats,
-                                                context_chars=ctx_chars)
+                retrieval = rm.question_metrics(sources, q["relevant_sections"], graph_stats=graph_stats, context_chars=ctx_chars)
                 record = {"mode": mode, "variant": variant, "repeat": repeat, "question_id": q["id"],
                           "question": q["question"], "type": q["type"], "relevant_sections": q["relevant_sections"]}
                 record.update({k: q[k] for k in ("category", "expected_patterns") if k in q})
@@ -281,8 +276,7 @@ def run_grounding():
     banner(f"3. kör — Groundedness ({validator.GROUNDEDNESS_METHOD}, {device})")
     gen = {marker(r): r for r in read_json(GEN_FILE)["records"]}
     data = read_json(SCORE_JSON)
-    meta = {**(data.get("meta") or {}), "groundedness_method": validator.GROUNDEDNESS_METHOD,
-            "groundedness_device": device}
+    meta = {**(data.get("meta") or {}), "groundedness_method": validator.GROUNDEDNESS_METHOD, "groundedness_device": device}
     scored = data["records"]
     with validator.nli_session():
         for i, p in enumerate(scored, start=1):
@@ -290,8 +284,7 @@ def run_grounding():
             t0 = time.time()
             p["groundedness"] = g = validator.score_groundedness_nli(r["context"], r["answer"])
             p["failed_metrics"] = [k for k in TRIAD_KEYS if p.get(k) is None]
-            print(f"  [{i}/{len(scored)}] {record_label(p)} | {p['question_id']} | "
-                  f"{'Hiba' if g is None else f'{g:.2f}'} ({time.time() - t0:.1f} s)")
+            print(f"  [{i}/{len(scored)}] {record_label(p)} | {p['question_id']} | " f"{'Hiba' if g is None else f'{g:.2f}'} ({time.time() - t0:.1f} s)")
     save_records(SCORE_JSON, meta, scored)
     write_scores_csv(scored)
     print(f"\nMentve: {SCORE_JSON}")
@@ -365,8 +358,7 @@ def run_report(source=None, report_path=None, with_triad=True):
     types = sorted({r["type"] for r in gen_records})
     # kategóriánkénti bontás
     groups = [(t, lambda r, t=t: t == "ÖSSZES" or r["type"] == t) for t in types + ["ÖSSZES"]]
-    groups += [(f"cat:{c}", lambda r, c=c: r.get("category") == c)
-               for c in sorted({r["category"] for r in gen_records if r.get("category")})]
+    groups += [(f"cat:{c}", lambda r, c=c: r.get("category") == c) for c in sorted({r["category"] for r in gen_records if r.get("category")})]
     summary = {}
     for qtype, member in groups:
         for mode in modes:
@@ -389,9 +381,7 @@ def run_report(source=None, report_path=None, with_triad=True):
 
     print()
     banner("A/B eredménytábla típus szerint bontva")
-    header = (f"{'mód':<22}{'n':<5}{'R@3':<8}{'R@5':<8}{'R@10':<8}"
-              f"{'P@5':<8}{'MRR':<8}{'nDCG@5':<9}{'GraphUtil':<11}"
-              f"{'ctx':<8}{'grnd':<8}{'ans':<8}")
+    header = (f"{'mód':<22}{'n':<5}{'R@3':<8}{'R@5':<8}{'R@10':<8}" f"{'P@5':<8}{'MRR':<8}{'nDCG@5':<9}{'GraphUtil':<11}" f"{'ctx':<8}{'grnd':<8}{'ans':<8}")
     for qtype in types + ["ÖSSZES"]:
         rows = []
         for mode in modes:
@@ -412,8 +402,7 @@ def run_report(source=None, report_path=None, with_triad=True):
     if any(r.get("context_chars") is not None for r in gen_records):
         print()
         banner("Kontextus: a generátornak átadott teljes szöveg (rag.build_context)")
-        header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}"
-                  f"{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
+        header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}" f"{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
         for qtype in types + ["ÖSSZES"]:
             rows = []
             for mode in modes:
@@ -485,12 +474,10 @@ if __name__ == "__main__":
                         help="a kg mód ablációs változatai (fogalom–fogalom rétegek, vektoros illesztés, CITES; kg/search.py)")
     parser.add_argument("--match-to", nargs="+", choices=list(MATCH_REFS), default=["kg", "graphrag"],
                         help="a rerank_matched referenciái: kérdésenként ezek kontextushosszára illeszt")
-    parser.add_argument("--budget-from", default=None,
-                        help="retrieval.json, amelyből a rerank_matched a referencia hosszát veszi")
+    parser.add_argument("--budget-from", default=None, help="retrieval.json, amelyből a rerank_matched a referencia hosszát veszi")
     parser.add_argument("--repeats", type=int, default=REPEATS)
     parser.add_argument("--out-dir", default=None, help="külön kimeneti könyvtár (füstteszthez)")
-    parser.add_argument("--question-set", choices=list(rm.QUESTION_SETS), default="alap",
-                        help="alap, vegleges, all")
+    parser.add_argument("--question-set", choices=list(rm.QUESTION_SETS), default="alap", help="alap, vegleges, all")
     args = parser.parse_args()
     if args.out_dir:
         set_out_dir(args.out_dir)
