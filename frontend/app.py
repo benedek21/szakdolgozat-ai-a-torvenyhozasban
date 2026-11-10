@@ -300,7 +300,7 @@ with st.sidebar:
 
     selected_search_mode = st.selectbox(
         "Keresési mód",
-        options=["graphrag", "kg", "rerank", "dense"],
+        options=["kg", "graphrag", "rerank", "dense"],
         index=0,
         help="A szemantikus keresés algoritmusának kiválasztása.",
     )
