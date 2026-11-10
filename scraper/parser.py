@@ -15,7 +15,7 @@ FONT_ITALIC = "TimesNewRomanPS-ItalicMT"
 FONT_BOLDITAL = "TimesNewRomanPS-BoldItal"
 
 # szakasz fejléc
-SECTION_RE = re.compile(r'^(\d+(?:/[A-Z])?)\.\s*§')
+SECTION_RE = re.compile(r'^(\d+(?:/[A-Z]{1,2})?)\.\s*§')     # a jel két betűs is lehet: 84/ZS. §
 
 # első-rész
 PART_RE = re.compile(
@@ -90,6 +90,9 @@ def classify_line(spans, page_width):
     # 5) szakasz-fejléc
     if font == FONT_BOLD and SECTION_RE.match(text):
         return ("section", text)
+    # 5a) félkövér, középre zárt sor: szakaszcím
+    if font == FONT_BOLD and is_centered(visible, page_width):
+        return ("section_title", text)
 
     # 5b) alfejezet-cím: a § jelöléssel 
     if SUBCHAPTER_RE.match(text):
@@ -119,8 +122,12 @@ def normalize_text(text):
     text = re.sub(r'(\(\d+\))([A-ZÁÉÍÓÖŐÚÜŰ])', r'\1 \2', text)     # "(1)Az" -> "(1) Az"
     return text.strip()
 
-def join_lines(lines):
+HYPHEN_WORD_RE = re.compile(r'\w+-\w+')
+HANGING_HYPHEN_RE = re.compile(r'(?:és|vagy|illetve|valamint|illetőleg)\b')
+
+def join_lines(lines, hyphenated=frozenset()):
     # a szakasz sorait egybefüggő szöveggé fűzi, a PDF-tördelés hibáit javítva
+    # hyphenated: a dokumentumban sor közben is kötőjellel írt szavak (kisbetűsen); ezeknél a sorvégi kötőjel valódi
     out = ""
     for ln in lines:
         ln = ln.strip()
@@ -129,8 +136,12 @@ def join_lines(lines):
         if not out:
             out = ln
         elif out.endswith("-") and ln[:1].islower():
-            # sorvégi elválasztás: "adó-" + "alany" -> "adóalany"
-            out = out[:-1] + ln
+            if HANGING_HYPHEN_RE.match(ln):
+                out = out + " " + ln            # "adó-" + "és vámhatóság" -> "adó- és vámhatóság"
+            elif (re.search(r'\w+-$', out) or [""])[0].lower() + re.match(r'\w+', ln)[0].lower() in hyphenated:
+                out = out + ln                  # "adó-" + "visszatérítés" -> "adó-visszatérítés"
+            else:
+                out = out[:-1] + ln             # sorvégi elválasztás: "adó-" + "alany" -> "adóalany"
         else:
             out = out + " " + ln
     return normalize_text(out)
@@ -151,6 +162,7 @@ def extract_sections(pdf_path):
     pending_title = None                            # a következő § címe
     prev_kind = None                                # az előző (nem kihagyott) sor típusa
     prev_title_pos = None                           # az előző címsor (oldal, y, betűméret)
+    bold_chapter_title = False                      # az előző sor félkövér dőlt fejezetcím volt
     stopped = False
 
     for pno in range(doc.page_count):
@@ -162,6 +174,11 @@ def extract_sections(pdf_path):
 
             if kind == "skip" or kind == "doc_title":
                 continue
+
+            # a fejezetsor alatt álló félkövér dőlt, csupa nagybetűs sor fejezetcím, nem szakaszcím (ÁFA XIX/B. Fejezet)
+            bold_chapter_title = kind == "section_title" and text.isupper() and (prev_kind == "chapter" or bold_chapter_title)
+            if bold_chapter_title:
+                kind = "chapter_title"
 
             title_continues = False
             if kind == "section_title":
@@ -225,8 +242,9 @@ def extract_sections(pdf_path):
         sections.append(current)
     doc.close()
 
+    hyphenated = frozenset(w.lower() for s in sections for ln in s["lines"] for w in HYPHEN_WORD_RE.findall(ln))
     for s in sections:
-        s["content"] = join_lines(s.pop("lines"))
+        s["content"] = join_lines(s.pop("lines"), hyphenated)
 
     # a 10 karakternél rövidebb találat tördelési maradék, nem szakasz
     return [s for s in sections if len(s["content"]) > 10]

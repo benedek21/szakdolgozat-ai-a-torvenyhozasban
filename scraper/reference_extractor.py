@@ -5,7 +5,7 @@ from main import session, VERSION_DATES, CURRENT_FILTER
 
 RANGE_PATTERN = re.compile(r'(\d+)\s*[-–]\s*(\d+)\.\s*§')
 
-SECTION_REF_PATTERN = re.compile(r'(?P<num>\d+(?:/[A-Z])?)\.\s*§' r'(?P<tail>(?:\s*\(\d+\)\s*bek\.?)?(?:\s*[a-záéíóöőúüűA-Z0-9]\)\s*pont\w*)?)')
+SECTION_REF_PATTERN = re.compile(r'(?P<num>\d+(?:/[A-Z]{1,2})?)\.\s*§' r'(?P<tail>(?:\s*\(\d+\)\s*bek\.?)?(?:\s*[a-záéíóöőúüűA-Z0-9]\)\s*pont\w*)?)')
 
 CROSS_LAW_PATTERNS = [
     (re.compile(r'\báfa\s+tv\.?', re.IGNORECASE), "AFA"),
