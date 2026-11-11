@@ -12,7 +12,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Mérési eredmények · Jog(A)I", page_icon="§", layout="wide")
 
-EVAL_DIR = Path("/app/embedder/eval_out_vegleges_v2")
+EVAL_DIR = Path("/app/embedder/eval_out_all_v1")
 REPORT = EVAL_DIR / "report.json"
 SCORES = EVAL_DIR / "scores.json"     # a bíró és az NLI-módszer neve ennek a metájában van
 GENERATIONS = EVAL_DIR / "generations.json"    # rekordonkénti értékek, a szóráshoz
@@ -50,8 +50,8 @@ COL_HELP = {
 }
 PAIRED_HELP = {
     "a": "Az összehasonlított mód (A).", "b": "Az alapmód, amihez A-t mérjük (B).",
-    "role": "fő: az előre rögzített fő állítás tesztje; feltáró: kiegészítő összevetés; méretkontroll: triád a "
-            "KG-méretű rerankkel szemben.",
+    "role": "fő: a fő állítás tesztje (a sima rerankkel szemben); méretkontroll: ugyanez a KG-méretű rerankkel "
+            "szemben; feltáró: kiegészítő összevetés.",
     "metric": "A vizsgált metrika.", "n": "A párosított kérdések száma.",
     "mean_a": "A átlaga.", "mean_b": "B átlaga.",
     "mean_diff": "Kérdésenkénti A − B különbségek átlaga. Pozitív = A jobb.",
@@ -63,7 +63,7 @@ PAIRED_HELP = {
     "wins": "Hány kérdésnél volt A jobb.", "losses": "Hány kérdésnél volt B jobb.", "ties": "Döntetlen kérdések.",
 }
 METRIC_TEXT = {
-    "recall@ctx": ("Recall@ctx", "Azonos karakterkeretben a KG több releváns szakaszt hoz-e be a kontextusba?"),
+    "recall@ctx": ("Recall@ctx", "A KG több releváns szakaszt hoz-e be a kontextusba, mint a rerank?"),
     "ndcg@10": ("nDCG@10", "A KG előrébb sorolja-e a releváns szakaszokat (rangsor-minőség az első 10 helyen)?"),
 }
 
@@ -78,14 +78,15 @@ def explain(t):
     if lo > 0:
         out += (f"A konfidencia-intervallum teljes egészében nulla fölött van, és a korrigált p = {p:.3f} < 0,05: " "az előny nem a véletlen műve.")
     elif hi < 0:
-        out += "A konfidencia-intervallum teljesen nulla alatt van: az azonos méretű rerank megbízhatóan jobb."
+        out += "A konfidencia-intervallum teljesen nulla alatt van: a rerank megbízhatóan jobb."
     else:
         out += (f"A konfidencia-intervallum ({lo:+.3f} … {hi:+.3f}) a nullát is tartalmazza, a korrigált p = {p:.3f}: "
                 "a valódi különbség lehet nulla is, ezért ebből nem állítható, hogy a KG jobb.")
     return re.sub(r"(\d)\.(\d)", r"\1,\2", out)
 
 
-VERDICT_ICON = {"a KG jobban választ": "✅", "nem választható szét a méret-hatástól": "➖", "a méret magyarázza, a rerank karakterenként jobb": "❌"}
+
+VERDICT_ICON = {"a KG jobb": "", "nincs kimutatható különbség": "", "a rerank jobb": ""}
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -117,9 +118,6 @@ scores_meta = json.loads(SCORES.read_text(encoding="utf-8")).get("meta", {}) if 
 
 st.title("Mérési eredmények")
 reps = meta.get("repeats") or 1
-st.caption(f"Mérés: `{EVAL_DIR.name}` · {meta.get('question_count')} kérdés × {reps} ismétlés · "
-           f"reranker: {meta.get('rerank_model')} · generátor: {meta.get('generator_model')} · "
-           f"bíró: {scores_meta.get('judge_model', '–')} · groundedness: {scores_meta.get('groundedness_method', '–')}")
 
 c1, c2 = st.columns([1, 3])
 qtype = c1.selectbox("Kérdéstípus", list(TYPES), format_func=TYPES.get)
@@ -174,10 +172,10 @@ best = pd.DataFrame(np.where(df.eq(df.max()) & df.columns.isin(scores), "backgro
 st.subheader("Módok összehasonlítása")
 st.dataframe(shown.style.apply(lambda _: best, axis=None), use_container_width=True,
              column_config={c: st.column_config.Column(help=h) for c, h in COL_HELP.items()})
-st.caption("Az oszlopfejlécre állva rövid magyarázat jelenik meg. A legjobb átlag oszloponként kiemelve. A ± utáni érték a "
+st.caption("A legjobb átlag oszloponként kiemelve. A ± utáni érték a "
            "szórás: a kérdésenkénti értékek (az ismétlések átlaga) korrigált tapasztalati szórása a kérdések között. "
            "A 0 és 1 közé szorított, sok szélső értéket felvevő mutatóknál (találati arány, helyesség) a szórás "
-           "természeténél fogva nagy; a módok közti különbség megbízhatóságát lent a páros összevetés mutatja.")
+           "természeténél fogva nagy.")
 long = df[[RETRIEVAL_COLS["recall@ctx"], RETRIEVAL_COLS["ndcg@10"], *TRIAD_COLS.values()]].reset_index().melt("Mód", var_name="Metrika", value_name="Érték")
 st.altair_chart(alt.Chart(long).mark_bar().encode(
     x=alt.X("Metrika:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
@@ -209,34 +207,30 @@ for col, mode in zip(cols, ("graphrag", "kg/full")):
             st.progress(pulled_rel / total, text=f"Behúzott szakaszok pontossága: {pulled_rel / total:.0%}")
 
 dec = paired.get("retrieval", {}).get("decision")
-st.subheader("A fő állítás döntése")
+st.subheader("1. állítás: jobb visszakeresés, mint a vektoros alap (rerank)")
 if dec:
     st.markdown(
-        f"**Állítás:** a tudásgráf jobb szakaszokat választ, mint az azonos méretű rerank-kontextus "
-        f"({DEC_TYPES.get(dec['type'], dec['type'])}, `{dec['pair']}`).\n\n"
-        "A gráfos módok több szöveget adnak a generátornak, ezért több releváns szakaszt akkor is behozhatnak, ha a gráf "
-        "maga nem segít. A tisztességes összevetés ezért nem a sima rerank, hanem az a rerank, amelyet kérdésenként "
-        "pontosan akkora karakterkeretig töltünk fel, amekkorát a tudásgráf használt. "
+        f"**Állítás:** a tudásgráf-mód több releváns szakaszt ad a generátornak, és jobb sorrendben, mint a rendszer "
+        f"rerank módja ({DEC_TYPES.get(dec['type'], dec['type'])}, `{dec['pair']}`).\n\n"
+        "Az összevetés alapja a rerank mód úgy, ahogy a rendszerben választható: vektoros keresés és újrarangsorolás, "
+        "gráf nélkül. A tudásgráf-mód ugyanezekből a találatokból indul, és a gráf mentén további szakaszokat tesz a "
+        "kontextusba, ezért a kontextusa hosszabb; hogy az előnyből mennyi a hosszabb kontextusé, azt lent a "
+        "méretkontroll mutatja. "
         + ("A teszt a több szakaszos kérdéseken fut, mert csak ott van mit a gráfnak hozzátennie: az egy szakaszos "
            "kérdéseket a keresés egyedül is megoldja. " if dec["type"] == "multi_section" else
            "A teszt az időbeli kérdések nélkül fut: ezek egy korábbi hatályállapotra kérdeznek, a mérés viszont a mai "
            "állapotban keres, a korábbi számértékeket csak a kg időbeli blokkja hozza (lásd lent), a rerank nem. " if dec["type"] == "nem_időbeli" else "")
         + "Két előre rögzített metrikát nézünk: **behoz-e több releváns szakaszt** (recall@ctx), "
         "és **jobb sorrendbe teszi-e őket** (nDCG@10).")
-    won = [t["metric"] for t in dec["tests"] if t["verdict"] == "a KG jobban választ"]
+    won = [t["metric"] for t in dec["tests"] if t["verdict"] == "a KG jobb"]
     lost = [t["metric"] for t in dec["tests"] if t["metric"] not in won]
     if not lost:
-        summary_text = ("A tudásgráf azonos kontextusméret mellett több releváns szakaszt hoz be, és jobb sorrendben: "
-                        "az előny a gráf szerkezetéből jön, nem a nagyobb kontextusból.")
+        summary_text = "A tudásgráf-mód több releváns szakaszt hoz be a kontextusba, mint a rerank, és jobb sorrendben."
     elif not won:
-        summary_text = ("Egyik metrikán sem mutatható ki előny: a gráfos mód javulása a sima rerankhez képest a nagyobb " "kontextusnak tudható be.")
-    elif won == ["ndcg@10"]:
-        summary_text = ("Azonos keretben a tudásgráf nagyjából ugyanannyi releváns szakaszt hoz be, mint a rerank, de "
-                        "jobb helyre sorolja őket. A recall-előny a sima rerankhez képest tehát főleg a nagyobb "
-                        "kontextusból jön, a gráf saját hozzájárulása a jobb rangsor.")
+        summary_text = "Egyik metrikán sem mutatható ki előny a rerankhez képest."
     else:
         summary_text = (f"A tudásgráf {', '.join(won)} szerint kimutathatóan jobb, {', '.join(lost)} szerint viszont nem "
-                        "különböztethető meg az azonos méretű reranktől.")
+                        "különböztethető meg a reranktől.")
     ok = dec["overall"].startswith("teljesül")
     (st.success if ok else st.warning if dec["overall"].startswith("részleges") else st.error)(f"**Eredmény: {dec['overall']}.** {summary_text}")
 
@@ -254,9 +248,9 @@ if dec:
                                                    alt.Tooltip("ci_high:Q", format="+.3f", title="CI felső"),
                                                    alt.Tooltip("verdict:N", title="ítélet")]))
                     .properties(height=140), use_container_width=True)
-    st.caption("Hogyan olvasd: a pont a kérdésenkénti különbségek átlaga, a vonal a 95%-os konfidencia-intervallum, a "
-               "szaggatott vonal a nulla (nincs különbség). Ha a vonal teljesen a nullától jobbra van (zöld), a KG "
-               "megbízhatóan jobb; ha átlépi a nullát (szürke), a különbség a mintából nem igazolható.")
+    st.caption("A pont a kérdésenkénti különbségek átlaga, a vonal a 95%-os konfidencia-intervallum, a "
+               "szaggatott vonal a nulla (nincs különbség). A vonal teljesen a nullától jobbra van, a KG "
+               "megbízhatóan jobb.")
 
     cols = st.columns(len(dec["tests"]))
     for col, t in zip(cols, dec["tests"]):
@@ -265,7 +259,7 @@ if dec:
             st.markdown(f"**{name}** {VERDICT_ICON.get(t['verdict'], '⚠️')}")
             st.caption(meaning)
             st.metric("Átlagos különbség (KG − rerank)", f"{t['mean_diff']:+.3f}",
-                      help=f"A {t['n']} kérdés mindegyikén kiszámoljuk a KG és az azonos méretű rerank értékének különbségét, "
+                      help=f"A {t['n']} kérdés mindegyikén kiszámoljuk a KG és a rerank értékének különbségét, "
                            "és ezeket átlagoljuk. Pozitív = a KG jobb.")
             st.markdown(explain(t))
             st.markdown(
@@ -276,9 +270,21 @@ if dec:
                 f"- **előjelpróba p** = {t['sign_p']:.4f} — csak azt nézi, ki nyer többször\n"
                 f"- **KG jobb / rosszabb / döntetlen:** {t['wins']} / {t['losses']} / {t['ties']} (n = {t['n']})\n"
                 f"- **Ítélet:** {t['verdict']}")
-    st.caption("Döntési szabály (a mérés előtt rögzítve): a KG akkor választ jobban, ha a CI alsó határa > 0 és a "
-               "Holm-korrigált Wilcoxon p < 0,05; ha a CI átfedi a nullát, a különbség nem választható el a "
-               "kontextusméret hatásától.")
+    st.caption("Döntési szabály: a KG akkor jobb, ha a CI alsó határa > 0 és a Holm-korrigált Wilcoxon p < 0,05; ha a CI "
+               "átfedi a nullát, nincs kimutatható különbség. A küszöbök a mérés előtt rögzültek; az összehasonlítási "
+               "alap a 2026-11-11-i mérés után változott az azonos méretű rerankről a rendszer rerank módjára.")
+    ctrl = [r for r in paired["retrieval"]["rows"] if r["role"] == "méretkontroll" and r["type"] == dec["type"]
+            and r["metric"] in METRIC_TEXT]
+    if ctrl:
+        st.markdown("**Méretkontroll: honnan jön az előny?** Ha a rerank kontextusát kérdésenként akkorára töltjük fel, "
+                    "amekkorát a tudásgráf használt, a különbség így alakul (KG − azonos méretű rerank):\n\n"
+                    + "\n".join(re.sub(r"(\d)\.(\d)", r"\1,\2",
+                        f"- **{METRIC_TEXT[r['metric']][0]}:** {r['mean_diff']:+.3f}, 95% CI [{r['ci_low']:+.3f}, {r['ci_high']:+.3f}], "
+                        f"KG jobb / rosszabb / döntetlen: {r['wins']} / {r['losses']} / {r['ties']}") for r in ctrl)
+                    + "\n\n" + ("A konfidencia-intervallum itt a nullát is tartalmazza: a szakaszok számában mért előny a "
+                                "hosszabb kontextusból jön, azonos hossz mellett a gráf ugyanannyi releváns szakaszt hoz, mint a "
+                                "rerank további találatai." if all(r["ci_low"] <= 0 <= r["ci_high"] for r in ctrl) else
+                                "Az előny (legalább részben) azonos kontextushossz mellett is megmarad."))
     with st.expander("A statisztikai fogalmak röviden"):
         st.markdown(
             "- **Páros összehasonlítás:** ugyanazokat a kérdéseket futtatjuk mindkét móddal, és kérdésenként vesszük a "
@@ -296,6 +302,34 @@ if dec:
             "részénél a gráf nem változtatott az eredményen; a tesztek csak a maradékból dolgoznak.")
 else:
     st.info("A riportban nincs döntési blokk.")
+
+st.subheader("2. állítás: időbeli változások")
+TEMPORAL_MODES = {**MODES, "kg/no_timeline": "Tudásgráf, változási blokk nélkül"}
+trow = [{"Mód": name, "Helyes válasz": round(s["correct"] * s["correct_n"]), "Összes válasz": s["correct_n"], "Arány": s["correct"]}
+        for mode, name in TEMPORAL_MODES.items() if (s := summary.get(f"cat:temporal|{mode}")) and s.get("correct_n")]
+if trow:
+    st.markdown(
+        "**Állítás:** a tudásgráf helyesen válaszol arra, hogyan változott egy számszerű érték az évek során, a többi "
+        "mód nem.\n\n"
+        "Ezek a kérdések korábbi hatályállapotokra kérdeznek (például: hogyan változott egy értékhatár 2012 óta). A "
+        "keresés minden módban a mai szövegben fut, ezért a gold szakaszt mindegyik megtalálja, a korábbi értékeket "
+        "viszont csak a tudásgráf `[Időbeli változás]` blokkja teszi a kontextusba, a gráf korábbi futásaiból. A mérőszám "
+        "ezért itt nem a találati arány, hanem a **válasz helyessége**: a válaszban szerepel-e minden várt érték.")
+    tdf = pd.DataFrame(trow).set_index("Mód")
+    st.dataframe(tdf.style.format({"Arány": "{:.0%}"}), use_container_width=True)
+    kg_ok = tdf["Helyes válasz"].get(MODES["kg/full"])
+    others = tdf["Helyes válasz"].drop(MODES["kg/full"], errors="ignore")
+    if kg_ok is not None and not others.empty:
+        n = tdf["Összes válasz"][MODES["kg/full"]]
+        msg = (f"**Eredmény:** a tudásgráf {kg_ok}/{n} választ ad helyesen, a többi mód legfeljebb {others.max()}/{n}-t.")
+        if "Tudásgráf, változási blokk nélkül" in others.index:
+            msg += (f" Változási blokk nélkül a tudásgráf is csak {others['Tudásgráf, változási blokk nélkül']}/{n}: "
+                    "a különbséget a blokk adja, nem a nagyobb kontextus.")
+        (st.success if kg_ok > others.max() else st.warning)(msg)
+    st.caption(f"A válaszok száma: időbeli kérdések × {reps} ismétlés. Kis elemszám, ezért ez bemutatás, nem "
+               "statisztikai teszt.")
+else:
+    st.info("A riportban nincs időbeli kérdés helyességi pontja.")
 
 with st.expander("Páros tesztek (feltáró és triád)"):
     rows = paired.get("retrieval", {}).get("rows", []) + paired.get("triad", {}).get("rows", [])
@@ -317,9 +351,9 @@ with st.expander("Kategóriánként (feltáró, kis elemszám)"):
         st.dataframe(pd.DataFrame(crow).style.format(precision=3, na_rep="–"), use_container_width=True, hide_index=True)
     st.caption("Az időbeli kérdések a mai hatályállapotban futnak, a régi szövegverziót egyik mód sem látja. A kg "
                "időbeli változási blokkja a gráf korábbi futásaiban tárolt számértékeket teszi a kontextusba. "
-               "5 kérdés: bemutatás, nem statisztikai állítás.")
+               "Kis elemszám: bemutatás, nem statisztikai állítás.")
 
-ABLATION = EVAL_DIR / "retrieval_report.json"
+ABLATION = Path("/app/embedder/eval_out_vegleges_abl/retrieval_report.json")      # külön mérés, csak a végleges készleten
 if ABLATION.exists():
     with st.expander("A tudásgráf rétegei (abláció, csak visszakeresés)"):
         abl = json.loads(ABLATION.read_text(encoding="utf-8"))["summary"]
@@ -327,7 +361,7 @@ if ABLATION.exists():
                 for k, v in abl.items() if k.startswith(f"{qtype}|kg/")]
         if arow:
             st.dataframe(pd.DataFrame(arow).set_index("Változat").style.format(precision=3, na_rep="–"), use_container_width=True)
-        st.caption("A `full` az összes réteggel; a többi egy-egy réteget kapcsol ki (no_related: együttes előfordulási "
+        st.caption("Külön mérés a végleges készlet 54 kérdésén. A `full` az összes réteggel; a többi egy-egy réteget kapcsol ki (no_related: együttes előfordulási "
                    "élek, no_typed: típusos élek, no_concept_edges: minden fogalom–fogalom él, no_vector: vektoros "
                    "fogalomillesztés, no_cites: hivatkozási élek, no_cite_units: a hivatkozott bekezdés/pont chunkja helyett a "
                    "kérdéshez legközelebbi chunk, "

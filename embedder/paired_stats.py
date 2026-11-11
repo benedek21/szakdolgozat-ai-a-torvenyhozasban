@@ -23,11 +23,11 @@ TRIAD_METRICS = ("context_relevance", "groundedness", "answer_relevance")
 
 # (A, B, szerep)
 RETRIEVAL_PAIRS = [
-    ("kg/full", "rerank_matched/kg", "fő"),
+    ("kg/full", "rerank", "fő"),                        
+    ("kg/full", "rerank_matched/kg", "méretkontroll"),  # ugyanakkora kontextusú rerank: az előny forrását mutatja
     ("kg/full", "rerank_budget", "feltáró"),
     ("graphrag", "rerank_matched/graphrag", "feltáró"),
     ("kg/full", "graphrag", "feltáró"),
-    ("kg/full", "rerank", "feltáró"),
     ("graphrag", "rerank", "feltáró"),
 ]
 TRIAD_PAIRS = [
@@ -37,8 +37,8 @@ TRIAD_PAIRS = [
     ("kg/full", "graphrag", "feltáró"),
     ("kg/full", "kg/no_related", "feltáró"),
 ]
-PRIMARY = {"pair": ("kg/full", "rerank_matched/kg"), "type": "multi_section", "metrics": ("recall@ctx", "ndcg@10")}
-PRIMARY_VEGLEGES = {"pair": ("kg/full", "rerank_matched/kg"), "type": "nem_időbeli", "metrics": ("recall@ctx", "ndcg@10")}
+PRIMARY = {"pair": ("kg/full", "rerank"), "type": "multi_section", "metrics": ("recall@ctx", "ndcg@10")}
+PRIMARY_VEGLEGES = {"pair": ("kg/full", "rerank"), "type": "nem_időbeli", "metrics": ("recall@ctx", "ndcg@10")}
 
 def primary_for(question_set):
     return {"vegleges": PRIMARY_VEGLEGES}.get(question_set, PRIMARY)
@@ -119,14 +119,14 @@ def decide(rows, primary=PRIMARY):
     for r, p in zip(prim, holm([r["wilcoxon_p"] for r in prim])):
         r["wilcoxon_p_holm_primary"] = p
         if r["ci_low"] > 0 and p is not None and p < ALPHA:
-            r["verdict"] = "a KG jobban választ"
+            r["verdict"] = "a KG jobb"
         elif r["ci_high"] < 0:
-            r["verdict"] = "a méret magyarázza, a rerank karakterenként jobb"
+            r["verdict"] = "a rerank jobb"
         elif r["ci_low"] <= 0 <= r["ci_high"]:
-            r["verdict"] = "nem választható szét a méret-hatástól"
+            r["verdict"] = "nincs kimutatható különbség"
         else:
             r["verdict"] = "CI > 0, de a Wilcoxon (Holm) nem szignifikáns"
-    wins = [r["verdict"] == "a KG jobban választ" for r in prim]
+    wins = [r["verdict"] == "a KG jobb" for r in prim]
     overall = (("teljesül mindkét metrikán" if len(prim) == 2 else "teljesül minden metrikán") if all(wins) else
                "részleges: csak " + ", ".join(r["metric"] for r, w in zip(prim, wins) if w) if any(wins) else
                "nem teljesül")

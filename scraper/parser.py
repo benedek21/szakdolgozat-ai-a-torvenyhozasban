@@ -138,7 +138,7 @@ def join_lines(lines, hyphenated=frozenset()):
         elif out.endswith("-") and ln[:1].islower():
             if HANGING_HYPHEN_RE.match(ln):
                 out = out + " " + ln            # "adó-" + "és vámhatóság" -> "adó- és vámhatóság"
-            elif (re.search(r'\w+-$', out) or [""])[0].lower() + re.match(r'\w+', ln)[0].lower() in hyphenated:
+            elif (re.search(r'\w+-$', out[-80:]) or [""])[0].lower() + re.match(r'\w+', ln)[0].lower() in hyphenated:
                 out = out + ln                  # "adó-" + "visszatérítés" -> "adó-visszatérítés"
             else:
                 out = out[:-1] + ln             # sorvégi elválasztás: "adó-" + "alany" -> "adóalany"
