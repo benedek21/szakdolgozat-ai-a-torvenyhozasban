@@ -363,7 +363,8 @@ def embed_concepts(builder, device=None):
         texts.append(f"passage: {n['label']}: {d[:600]}" if d else f"passage: {n['label']}")
         keys.append(k)
     print(f"Fogalom-embedding: {len(texts)} szöveg, {embedding_model()} ({device})")
-    model = SentenceTransformer(embedding_model(), device=device)
+    import rag
+    model = SentenceTransformer(embedding_model(), device=device, revision=rag.MODEL_REVISIONS.get(embedding_model()))
     vecs = model.encode(texts, batch_size=32, normalize_embeddings=True, show_progress_bar=True)
     return dict(zip(keys, (v.tolist() for v in vecs)))
 

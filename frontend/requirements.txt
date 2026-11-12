@@ -1,12 +1,14 @@
 streamlit==1.32.0
-psycopg2-binary
-requests
-sentence-transformers
-transformers
-torch
-python-dotenv
-numpy<2
-pyarrow<18
-pgvector
-snowballstemmer
+altair==5.5.0           # a streamlit hozza, az Eredmények oldal közvetlenül is importálja
+pandas==2.3.3           # ugyanígy
+psycopg2-binary==2.9.13
+requests==2.34.2
+sentence-transformers==6.2.0
+transformers==5.22.2
+torch==2.15.0
+python-dotenv==1.2.4
+numpy==1.26.4
+pyarrow==17.0.0
+pgvector==0.5.1
+snowballstemmer==3.1.1
 networkx==3.3           # a hivatkozási háló láncai és csoportjai az Eredmények oldalon

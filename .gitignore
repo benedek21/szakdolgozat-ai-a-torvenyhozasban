@@ -4,6 +4,9 @@ __pycache__/
 model_cache/
 *.docx
 embedder/eval_out*/
+# az Eredmények oldal forrása: a fő mérés és az abláció a repóban van
+!embedder/eval_out/
+!embedder/eval_out_ablacio/
 
 
 # Markdown csak lokálisan; a repóban csak ez a kettő

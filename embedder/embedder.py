@@ -4,6 +4,8 @@ import torch
 from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
 
+from rag import MODEL_REVISIONS
+
 load_dotenv()
 DB_URL = os.getenv("DATABASE_URL")
 
@@ -22,7 +24,7 @@ def run_embedding():
     device = get_device()
 
     print(f"Modell betöltése: {MODEL_NAME}")
-    model = SentenceTransformer(MODEL_NAME, device=device)
+    model = SentenceTransformer(MODEL_NAME, device=device, revision=MODEL_REVISIONS.get(MODEL_NAME))
     print("Modell betöltve.")
 
     conn = None

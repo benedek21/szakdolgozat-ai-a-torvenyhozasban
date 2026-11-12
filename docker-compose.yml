@@ -1,6 +1,6 @@
 services:
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.35.0@sha256:2a6e883b917fc543389599dae79918f5cac9e1438890506982f44aa4f5625d01
     container_name: szakdoga_ollama
     restart: unless-stopped
     volumes:
@@ -16,7 +16,7 @@ services:
               capabilities: [gpu]
 
   db:
-    image: pgvector/pgvector:pg15
+    image: pgvector/pgvector:0.8.2-pg15@sha256:7f5681e45237acdf546cf7cdc0dfc0ed7752ede857fda6e54f6ea21b936f8742   # PostgreSQL 15.17
     container_name: szakdoga_db
     restart: always
     environment:
@@ -49,7 +49,6 @@ services:
       - ./model_cache:/root/.cache/huggingface   # modell cache, hogy ne töltse le újra minden indításkor
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      - HF_TOKEN=${HF_TOKEN}
       - OLLAMA_HOST=http://ollama:11434
     depends_on:
       - db
@@ -63,7 +62,7 @@ services:
               capabilities: [gpu]
 
   pgadmin:
-      image: dpage/pgadmin4:latest
+      image: dpage/pgadmin4:9.15@sha256:cefc4cc6b7d9d71a9e81e76fb9d7e14038ab5661b539a190eea1b63fa612589a
       container_name: szakdoga_pgadmin
       restart: always
       environment:
@@ -86,7 +85,6 @@ services:
       - "127.0.0.1:8501:8501"
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      - HF_TOKEN=${HF_TOKEN}
       - OLLAMA_HOST=http://ollama:11434
     depends_on:
       - db

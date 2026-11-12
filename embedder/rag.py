@@ -19,6 +19,14 @@ _RERANK_MAX_LENGTHS = {"BAAI/bge-reranker-v2-m3": 1024}
 RERANK_MAX_LENGTH = int(os.getenv("RERANK_MAX_LENGTH", "0")) or _RERANK_MAX_LENGTHS.get(RERANK_MODEL)
 LLM_MODEL     = "gemma3:4b"
 
+# a Hugging Face-modellek
+MODEL_REVISIONS = {
+    "intfloat/multilingual-e5-large": "3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3",
+    "BAAI/bge-reranker-v2-m3": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+    "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli": "8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c",
+}
+
 RETRIEVAL_LIMIT = 5
 
 SEED_PER_SECTION = int(os.getenv("SEED_PER_SECTION", "3"))
@@ -48,14 +56,14 @@ VERSION_DATES = """version_dates AS (
 @lru_cache(maxsize=None)
 def get_embedding_model():
     print(f"Embedding modell betöltése: {EMBEDDING_MODEL} (device=cpu)")
-    model = SentenceTransformer(EMBEDDING_MODEL, device="cpu")
+    model = SentenceTransformer(EMBEDDING_MODEL, device="cpu", revision=MODEL_REVISIONS.get(EMBEDDING_MODEL))
     print("Embedding modell betöltve.")
     return model
 
 @lru_cache(maxsize=None)
 def get_reranker():
     print(f"Reranker modell betöltése: {RERANK_MODEL} (device=cpu, max_length={RERANK_MAX_LENGTH or 'alap'})")
-    model = CrossEncoder(RERANK_MODEL, device="cpu", max_length=RERANK_MAX_LENGTH)
+    model = CrossEncoder(RERANK_MODEL, device="cpu", max_length=RERANK_MAX_LENGTH, revision=MODEL_REVISIONS.get(RERANK_MODEL))
     print("Reranker modell betöltve.")
     return model
 

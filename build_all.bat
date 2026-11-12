@@ -7,7 +7,7 @@ rem Használat (a repó gyökeréből):  build_all.bat      vagy kérdés nélk�
 rem Napló: data\snapshots\build_all.log  (a lépések teljes kimenete)
 
 cd /d "%~dp0"
-if not exist ".env" (echo HIBA: hiányzik a .env ^(POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, HF_TOKEN^) & exit /b 1)
+if not exist ".env" (echo HIBA: hiányzik a .env ^(POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB^) & exit /b 1)
 for /f "usebackq eol=# tokens=1,* delims==" %%a in (".env") do set "%%a=%%b"
 rem a PDF-ek Git LFS-ben vannak; LFS nélkül klónozva csak mutatófájlok, és üres adatbázis épülne
 findstr /s /m /c:"git-lfs.github.com/spec" "data\*.pdf" >nul && (echo HIBA: a data mappa PDF-jei Git LFS-mutatók. Futtasd: git lfs install, majd git lfs pull & exit /b 1)

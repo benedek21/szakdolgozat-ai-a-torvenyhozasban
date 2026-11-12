@@ -40,9 +40,11 @@ def get_nli():
     global _nli
     if _nli is None:
         from transformers import AutoTokenizer, AutoModelForSequenceClassification
+        from rag import MODEL_REVISIONS
         print(f"NLI modell betöltése: {NLI_MODEL_NAME}")
-        tok = AutoTokenizer.from_pretrained(NLI_MODEL_NAME)
-        model = AutoModelForSequenceClassification.from_pretrained(NLI_MODEL_NAME).eval()
+        rev = MODEL_REVISIONS.get(NLI_MODEL_NAME)
+        tok = AutoTokenizer.from_pretrained(NLI_MODEL_NAME, revision=rev)
+        model = AutoModelForSequenceClassification.from_pretrained(NLI_MODEL_NAME, revision=rev).eval()
         labels = {v.lower(): k for k, v in model.config.id2label.items()}
         _nli = (tok, model, labels)
         print("NLI modell betöltve.")
