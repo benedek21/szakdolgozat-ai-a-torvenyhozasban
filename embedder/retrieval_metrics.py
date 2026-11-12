@@ -10,39 +10,45 @@ QUESTIONS_FILE = "/app/tesztkerdesek.json"
 _WS = re.compile(r"\s+")
 
 def normalize_key(law_name, section_number):
+    """A ``(törvény, szakasz)`` kulcs kisbetűs, szóköz-egységesített alakja."""
     law = _WS.sub(" ", str(law_name or "")).strip().casefold()
     section = _WS.sub(" ", str(section_number or "")).strip().casefold()
     return (law, section)
 
 def relevant_set(relevant_sections):
+    """A kérdéshez tartozó releváns szakaszok kulcshalmaza."""
     return {normalize_key(r["law"], r["section"]) for r in relevant_sections}
 
 def ranked_keys(sources):
+    """A források kulcsai a visszakeresés sorrendjében."""
     return [normalize_key(s.get("law_name"), s.get("paragraph")) for s in sources]
 
 def graph_keys(sources):
+    """A gráfból jött (``similarity = None``) források kulcsai."""
     return [normalize_key(s.get("law_name"), s.get("paragraph")) for s in sources if s.get("similarity") is None]
 
 def recall_at_k(ranked, relevant, k):
+    """A releváns szakaszok hányada az első ``k`` találatban; releváns szakasz nélkül ``None``."""
     if not relevant:
         return None
     return len(set(ranked[:k]) & relevant) / len(relevant)
 
 def precision_at_k(ranked, relevant, k):
-    # a RAGAS Context Precision determinisztikus megfelelője - a top-k hányad része releváns
+    """Az első ``k`` találat releváns hányada (a RAGAS Context Precision determinisztikus megfelelője)."""
     window = ranked[:k]
     if not window:
         return 0.0
     return sum(1 for key in window if key in relevant) / len(window)
 
 def mrr(ranked, relevant):
+    """Az első releváns találat reciprok rangja; ha nincs ilyen, 0."""
     for rank, key in enumerate(ranked, start=1):
         if key in relevant:
             return 1.0 / rank
     return 0.0
 
 def ndcg_at_k(ranked, relevant, k):
-    # bináris relevancia: rel=1 ha releváns. IDCG = az ideális sorrend DCG-je
+    """nDCG@k bináris relevanciával (az IDCG az ideális sorrend DCG-je); releváns szakasz nélkül ``None``."""
     if not relevant:
         return None
     dcg = sum(1.0 / math.log2(rank + 1) for rank, key in enumerate(ranked[:k], start=1) if key in relevant)
@@ -51,6 +57,7 @@ def ndcg_at_k(ranked, relevant, k):
     return dcg / idcg if idcg else None
 
 def graph_utilization(sources, relevant, graph_stats=None):
+    """Mit hozott a gráf: a gráfból jött szakaszok, ebből a relevánsak és a zaj, és hogy segített-e."""
     from_graph = set(graph_keys(sources))
     all_keys = set(ranked_keys(sources))
     from_seeds = all_keys - from_graph
@@ -70,7 +77,7 @@ def graph_utilization(sources, relevant, graph_stats=None):
     }
 
 def context_metrics(ranked, relevant, context_chars):
-    # a kontextusba ténylegesen bekerült összes szakaszon
+    """A kontextusba ténylegesen bekerült összes szakaszon mért recall, a szakaszszám és a releváns szakasz / 1000 karakter."""
     sections = set(ranked)
     hits = len(sections & relevant)
     return {
@@ -81,6 +88,7 @@ def context_metrics(ranked, relevant, context_chars):
     }
 
 def question_metrics(sources, relevant_sections, graph_stats=None, context_chars=None):
+    """Egy kérdés összes retrieval-metrikája (recall, precision, nDCG, MRR, kontextus, gráfhasznosítás)."""
     relevant = relevant_set(relevant_sections)
     ranked = ranked_keys(sources)
 
@@ -95,10 +103,12 @@ def question_metrics(sources, relevant_sections, graph_stats=None, context_chars
     return metrics
 
 def mean(values):
+    """Átlag a ``None`` értékek nélkül; ha nincs érték, ``None``."""
     valid = [v for v in values if v is not None]
     return sum(valid) / len(valid) if valid else None
 
 def summarize(metrics_list):
+    """Kérdéstípusonkénti összesítés: a metrikák átlaga és a gráfhasznosítás számai."""
     if not metrics_list:
         return {"n": 0}
     out = {"n": len(metrics_list), "mrr": mean(m["mrr"] for m in metrics_list)}
@@ -114,7 +124,10 @@ def summarize(metrics_list):
 QUESTION_SETS = ("vegleges", "felsorolo", "fuggetlen", "all")
 
 def load_questions(path=QUESTIONS_FILE, question_set="vegleges"):
-    # question_set: "vegleges" (54), "felsorolo" (35, kérdésbank), "fuggetlen" (20), "all" = mind
+    """A tesztkérdések a megadott készletből: ``vegleges`` (54), ``felsorolo`` (35), ``fuggetlen`` (20), ``all``.
+
+    Visszatérés: ``(meta, kérdések)``.
+    """
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
     questions = [q for q in data["questions"] if question_set == "all" or q.get("set") == question_set]
@@ -124,6 +137,7 @@ def load_questions(path=QUESTIONS_FILE, question_set="vegleges"):
 _DIGIT_GROUP = re.compile(r"(?<=\d)[ .](?=\d{3}(?!\d))")
 
 def normalize_answer(text):
+    """A válasz kisbetűs alakja, a szóközöket egységesítve és a számjegycsoportokat összevonva."""
     text = re.sub(r"[  -  ]", " ", str(text or "")).lower()
     prev = None
     while prev != text:
@@ -131,5 +145,6 @@ def normalize_answer(text):
     return text
 
 def answer_correct(answer, expected_patterns):
+    """1, ha a válasz minden mintacsoportból illeszkedik legalább egy mintára, különben 0."""
     text = normalize_answer(answer)
     return int(all(any(re.search(p, text) for p in group) for group in expected_patterns))

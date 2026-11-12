@@ -18,7 +18,7 @@ TRIAD_METRICS = ("context_relevance", "groundedness", "answer_relevance")
 
 # (A, B, szerep)
 RETRIEVAL_PAIRS = [
-    ("kg/full", "rerank", "fő"),                        
+    ("kg/full", "rerank", "fő"),
     ("kg/full", "rerank_matched/kg", "méretkontroll"),  # ugyanakkora kontextusú rerank: az előny forrását mutatja
     ("kg/full", "rerank_budget", "feltáró"),
     ("graphrag", "rerank_matched/graphrag", "feltáró"),
@@ -36,14 +36,19 @@ PRIMARY = {"pair": ("kg/full", "rerank"), "type": "multi_section", "metrics": ("
 PRIMARY_VEGLEGES = {"pair": ("kg/full", "rerank"), "type": "nem_időbeli", "metrics": ("recall@ctx", "ndcg@10")}
 
 def primary_for(question_set):
+    """A fő döntési pár és metrikák az adott kérdéskészlethez."""
     return {"vegleges": PRIMARY_VEGLEGES}.get(question_set, PRIMARY)
 
 
 def record_label(r):
+    """A rekord címkéje: ``mód`` vagy ``mód/változat``."""
     return r["mode"] if r.get("variant") is None else f"{r['mode']}/{r['variant']}"
 
 def per_question(records, metric, value_of):
-    # (címke, kérdés) -> az ismétlések átlaga; None-t kihagy, ha minden ismétlés None, a kérdés kimarad
+    """Kérdésenkénti érték: ``(címke, kérdés)`` -> az ismétlések átlaga.
+
+    A ``None`` értéket kihagyja; ha minden ismétlés ``None``, a kérdés kimarad. Visszatérés: ``(értékek, típusok)``.
+    """
     acc = defaultdict(list)
     types = {}
     for r in records:
@@ -54,6 +59,7 @@ def per_question(records, metric, value_of):
     return {k: sum(v) / len(v) for k, v in acc.items()}, types
 
 def bootstrap_ci(diffs, n=BOOTSTRAP_N, seed=BOOTSTRAP_SEED):
+    """Az átlagos különbség 95%-os bootstrap konfidencia-intervalluma, rögzített seeddel."""
     rng = np.random.default_rng(seed)
     d = np.asarray(diffs, dtype=float)
     idx = rng.integers(0, len(d), size=(n, len(d)))
@@ -62,6 +68,7 @@ def bootstrap_ci(diffs, n=BOOTSTRAP_N, seed=BOOTSTRAP_SEED):
     return float(lo), float(hi)
 
 def paired_test(a, b):
+    """Páros összevetés: átlagok, különbség, nyer/veszít/döntetlen, bootstrap CI, Wilcoxon- és előjelpróba."""
     d = np.asarray(a, dtype=float) - np.asarray(b, dtype=float)
     wins, losses = int((d > 0).sum()), int((d < 0).sum())
     ties = len(d) - wins - losses
@@ -72,7 +79,7 @@ def paired_test(a, b):
     return out
 
 def holm(pvalues):
-    # Holm–Bonferroni lépcsős korrekció; a None (nem értelmezett) 
+    """A Holm–Bonferroni lépcsős korrekcióval igazított p-értékek; a ``None`` (nem értelmezett) érték ``None`` marad."""
     idx = sorted((i for i, p in enumerate(pvalues) if p is not None), key=lambda i: pvalues[i])
     m = len(idx)
     adj = [None] * len(pvalues)
@@ -83,6 +90,7 @@ def holm(pvalues):
     return adj
 
 def pair_table(records, pairs, metrics, value_of):
+    """A páros statisztika sorai metrikánként, páronként és kérdéstípusonként."""
     rows = []
     for metric in metrics:
         vals, types = per_question(records, metric, value_of)
@@ -92,7 +100,7 @@ def pair_table(records, pairs, metrics, value_of):
                 continue
             for qtype in TYPES:
                 if qtype in TEMPORAL_TYPES and not any(tmp for _, tmp in types.values()):
-                    continue        
+                    continue
                 qids = sorted(q for q, (t, tmp) in types.items()
                               if (qtype == "ÖSSZES" or t == qtype or TEMPORAL_TYPES.get(qtype) == tmp)
                               and (a, q) in vals and (b, q) in vals)
@@ -107,6 +115,10 @@ def pair_table(records, pairs, metrics, value_of):
     return rows
 
 def decide(rows, primary=PRIMARY):
+    """Az előre rögzített döntési szabály a fő páron: CI és Holm-korrigált Wilcoxon-p metrikánként.
+
+    Visszatérés: a döntés (metrikánkénti ítélet és az összesítő), vagy ``None``, ha a fő pár hiányzik.
+    """
     a, b = primary["pair"]
     prim = [next((r for r in rows if (r["a"], r["b"]) == (a, b) and r["type"] == primary["type"] and r["metric"] == m), None) for m in primary["metrics"]]
     if any(r is None for r in prim):
@@ -131,9 +143,11 @@ def decide(rows, primary=PRIMARY):
                       for r in prim]}
 
 def fmt(v, d=3):
+    """Szám formázása ``d`` tizedesre; ``None`` esetén ``n/a``."""
     return "n/a" if v is None else f"{v:.{d}f}"
 
 def print_table(rows, title):
+    """Kiírja a páros statisztika táblázatát; a fő pár sorát ``*`` jelöli."""
     print("\n" + "=" * 72)
     print(title)
     print("=" * 72)
@@ -150,15 +164,19 @@ def print_table(rows, title):
               f"{r['wins']}/{r['losses']}/{r['ties']}")
 
 def retrieval_value(r, metric):
+    """A rekord retrieval-metrikája."""
     return r["retrieval"].get(metric)
 
 def triad_value(r, metric):
+    """A rekord triád-pontja."""
     return r.get(metric)
 
 def correct_value(r, metric):
+    """A rekord helyesség-értéke (0/1, a válaszminta alapján)."""
     return r.get("correct")
 
 def print_decision(dec):
+    """Kiírja a döntési szabály eredményét metrikánként."""
     if not dec:
         print("\nDöntési szabály: a fő pár hiányzik a bemenetből.")
         return

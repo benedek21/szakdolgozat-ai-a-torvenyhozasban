@@ -66,9 +66,11 @@ KG_VARIANT_SWITCHES = {"no_vector": {"vector": False}, "no_cites": {"cites": Fal
                        "merge": {"merge": True}}
 
 def variant_switches(variant):
+    """Az ablációs változat kapcsolói (vektoros illesztés, CITES, idősor, rangfúzió, segédsorok, merge stb.)."""
     return {"vector": True, "cites": True, "cite_units": True, "timeline": True, "qrank": True, "aux": True, "merge": False, "textdiff": True, **KG_VARIANT_SWITCHES.get(variant or "full", {})}
 
 def chunk_matches_unit(body, unit):
+    """Igaz, ha a chunk a hivatkozott egységgel (pl. ``(2)``, ``a)``, ``(2) a)``) kezdődik, illetve azt tartalmazza."""
     m = re.match(r"(?:\((\d+[a-z]?)\))?\s*(?:([a-z]{1,2})\))?$", unit)
     para, point = m.group(1), m.group(2)
     if para and not body.startswith(f"({para})"):
@@ -76,11 +78,17 @@ def chunk_matches_unit(body, unit):
     return not point or re.search(rf"(?:^|[\s:;,]){point}\)\s(?!pont|alpont)", body) is not None
 
 def is_concept_edge(e, nodes):
+    """Igaz, ha az él fogalom–fogalom él: típusa a ``CONCEPT_EDGE_TYPES``-ban van, és mindkét végpontja fogalom."""
     return (e["type"] in CONCEPT_EDGE_TYPES and nodes.get(e["src"], {}).get("type") == "concept" and nodes.get(e["dst"], {}).get("type") == "concept")
 
 
 class KGIndex:
+    """Egy kész ``kg_runs`` futás memóriabeli indexe a kereséshez.
+
+    Csomópontok, kimenő és bejövő élek, fogalom–fogalom élek, törvényenkénti fogalomfelismerők és idf-adatok.
+    """
     def __init__(self, nodes, edges):
+        """Felépíti az indexet a csomópont- és éllistából."""
         self.nodes = {n["key"]: n for n in nodes}
         self.out = defaultdict(list)
         self.inc = defaultdict(list)
@@ -100,6 +108,11 @@ class KGIndex:
         self._matchers = {t: lx.matcher_from_nodes(lx.law_wide_concepts(self.nodes, t), self.nodes) for t in self.sections_per_topic}
 
     def link_lexical(self, query, topic=None):
+        """A kérdésben szó szerint (szótővel) talált fogalmak, ``(kulcs, 1.0, "lexical")`` alakban.
+
+        A hub fogalom csak meghatározás vagy szakaszcím mellett marad; sorrend: idf szerint csökkenő. Az ÁFA-nál az
+        „áfa-” összetételt „adó-” alakban is keresi.
+        """
         topics = [topic] if topic in self._matchers else sorted(self._matchers)
         out = []
         for t in topics:
@@ -111,25 +124,34 @@ class KGIndex:
         return out
 
     def _has_anchor(self, key):
+        """Igaz, ha a fogalomnak elsődleges meghatározása van, vagy szakaszcímből (``ABOUT``) származik."""
         p = self.nodes[key]["props"]
         return p.get("definition_rank", 9) <= 1 or any(e["type"] == "ABOUT" for e in self.inc[key])
 
     def specificity(self, key):
+        """A fogalom specifikussága: idf a legnagyobb idf-hez viszonyítva (0–1)."""
         return self.nodes[key]["props"].get("idf", 0) / self.max_idf
 
     def _too_generic(self, key):
+        """Igaz, ha a fogalom hub (a törvény szakaszainak túl nagy hányadában szerepel)."""
         return lx.is_hub(self.nodes[key]["props"].get("df", 0), self.sections_per_topic[lx.key_topic(key)])
 
     @staticmethod
     def _strength(e):
+        """Az él erőssége: ``RELATED``-nél a PMI, máskor a súly."""
         return (e.get("props") or {}).get("pmi", e["weight"]) if e["type"] == "RELATED" else e["weight"]
 
     @classmethod
     def _edge_order(cls, e):
-        # a típusos él előbb, utána a RELATED PMI szerint
+        """Élsorrend: előbb a típusos él, utána a ``RELATED`` PMI szerint, holtversenyben a kulcsok."""
         return (e["type"] == "RELATED", -cls._strength(e), e["src"], e["dst"], e["type"])
 
     def concept_links(self, concept_keys, types=CONCEPT_EDGE_TYPES):
+        """A fogalmak fogalom–fogalom élei, két csoportban.
+
+        ``inside``: mindkét végpont az illesztett fogalmak között; ``outside``: az egyik végpont kívül esik, a külső
+        fogalmat kötő élek száma szerint rendezve. Visszatérés: ``(inside, outside)``.
+        """
         keys = set(concept_keys)
         seen, inside, outside = set(), [], []
         for ck in sorted(keys):
@@ -150,12 +172,19 @@ class KGIndex:
         return inside, outside
 
     def expand(self, seed_keys, linked, types=CONCEPT_EDGE_TYPES, cites=True):
+        """A gráfból jött jelölt szakaszok pontozása az illesztett fogalmakból és a seedekből.
+
+        Pontot ad a ``ABOUT``, ``MENTIONS`` (specifikussággal), ``AMOUNT_OF`` él, a hálózaton belüli fogalom–fogalom
+        élek szakaszai, és ``cites`` esetén a seedek ``CITES`` szomszédai. Visszatérés: ``(jelöltek pontszámmal és
+        indokkal, másodlagos fogalmak, beolvasott élek száma, a seedek által hivatkozott egységek)``.
+        """
         seeds = set(seed_keys)
         score = defaultdict(float)
         reasons = defaultdict(list)
         scanned = 0
 
         def add(sec, val, why):
+            """Pontot ad egy szakasznak az indokkal; a seedeket és az értelmező szakaszokat kihagyja."""
             if sec in seeds or sec not in self.nodes or self.nodes[sec]["props"].get("definition_section"):
                 return
             score[sec] += val
@@ -217,14 +246,16 @@ class KGIndex:
         return candidates, secondary, scanned, dict(cite_units)
 
     def definitions(self, concept_keys):
+        """A fogalmak elsődleges meghatározása ``[Fogalom]`` sorként, a meghatározó szakasszal."""
         out = []
         for ck in concept_keys:
             p = self.nodes[ck]["props"]
             if p.get("definition") and p.get("definition_rank", 9) <= 1:
-                out.append((ck, p["definition_section"], f"[Fogalom] {self.nodes[ck]['label']}: " f"{p['definition'][:KG_DEF_MAX_CHARS]}"))
+                out.append((ck, p["definition_section"], f"[Fogalom] {self.nodes[ck]['label']}: {p['definition'][:KG_DEF_MAX_CHARS]}"))
         return out
 
     def facts(self, concept_keys, allowed_sections=None):
+        """A fogalmakhoz kötött számszerű tények ``[Számszerű tény]`` sorként, opcionálisan a megadott szakaszokra szűrve."""
         out, seen = [], set()
         for ck in concept_keys:
             for e in self.inc[ck]:
@@ -238,10 +269,11 @@ class KGIndex:
                 sk = f"section:{topic}:{e['source_section_number']}"
                 if allowed_sections is not None and sk not in allowed_sections:
                     continue
-                out.append((sk, f"[Számszerű tény] {self.nodes[e['src']]['label']} — " f"{self.nodes[ck]['label']}: {e['evidence']}"))
+                out.append((sk, f"[Számszerű tény] {self.nodes[e['src']]['label']} — {self.nodes[ck]['label']}: {e['evidence']}"))
         return out
 
     def relations(self, concept_keys, types=CONCEPT_EDGE_TYPES):
+        """A fogalom–fogalom kapcsolatok ``[Kapcsolat]`` sorként, idézettel; az első ``KG_MAX_RELATIONS`` marad meg."""
         inside, outside = self.concept_links(concept_keys, types)
         out, seen = [], set()
         for e, inn in [(e, True) for e in inside] + [(x[0], False) for x in outside]:
@@ -261,6 +293,7 @@ _cache = {}
 _lock = threading.Lock()
 
 def latest_run(cursor, target_date):
+    """A ``target_date`` napig kész legutóbbi futás ``(id, snapshot_date)``; ha nincs, ``None``."""
     cursor.execute("""
         SELECT id, snapshot_date FROM kg_runs
         WHERE status = 'ready' AND snapshot_date <= %s
@@ -269,13 +302,14 @@ def latest_run(cursor, target_date):
     return cursor.fetchone()
 
 def resolve_run(cursor, run_id=None):
-    # a megadott vagy a legutóbbi kész futás
+    """A megadott vagy (``None`` esetén) a ma érvényes legutóbbi kész futás ``(id, snapshot_date)``."""
     if run_id is None:
         return latest_run(cursor, datetime.date.today())
     cursor.execute("SELECT id, snapshot_date FROM kg_runs WHERE id = %s;", (run_id,))
     return cursor.fetchone()
 
 def load_index(cursor, run_id):
+    """Egy futás ``KGIndex``-e az adatbázisból; a legutóbb betöltött futást gyorsítótárazza (szálbiztosan)."""
     with _lock:
         if run_id in _cache:
             return _cache[run_id]
@@ -302,6 +336,7 @@ def load_index(cursor, run_id):
         return idx
 
 def link_vector(cursor, run_id, query_embedding, law_id=None, k=KG_MAX_CONCEPTS):
+    """A kérdés-embeddinghez legközelebbi ``k`` fogalom a futásban (opcionálisan egy törvényre): ``(kulcs, hasonlóság)``."""
     law_sql = "AND law_id = %(law)s" if law_id else ""
     cursor.execute(f"""
         SELECT node_key, 1 - (embedding <=> %(e)s::vector) AS sim
@@ -313,7 +348,7 @@ def link_vector(cursor, run_id, query_embedding, law_id=None, k=KG_MAX_CONCEPTS)
     return [(key, float(sim), "vector") for key, sim in cursor.fetchall() if sim >= KG_CONCEPT_MIN_SIM]
 
 def _section_versions(cursor, keys, target_date):
-    # (topic, section_number) -> (section_id, short_name, valid_from, valid_to) a target_date-en
+    """A szakaszok ``target_date`` napon hatályos változata: ``(téma, szakasz)`` -> ``(section_id, rövid név, hatály kezdete, vége)``."""
     if not keys:
         return {}
     topics = [k[0] for k in keys]
@@ -340,6 +375,7 @@ def _section_versions(cursor, keys, target_date):
     return {(t, s): (sid, name, vf, vt) for t, s, sid, name, vf, vt in cursor.fetchall()}
 
 def _best_chunk(cursor, section_id, query_embedding):
+    """A szakasz kérdéshez legközelebbi chunkja; ha nincs vektorizált chunk, ``None``."""
     cursor.execute("""
         SELECT chunk_text FROM document_chunks
         WHERE section_id = %s AND embedding IS NOT NULL
@@ -350,7 +386,7 @@ def _best_chunk(cursor, section_id, query_embedding):
     return row[0] if row else None
 
 def _cited_chunk(cursor, section_id, units, query_embedding):
-    # a hivatkozott egységek chunkjai közül a kérdéshez legközelebbi -  ha egyik egység sem párosítható, None
+    """A hivatkozott egységek chunkjai közül a kérdéshez legközelebbi; ha egyik egység sem párosítható, ``None``."""
     cursor.execute("""
         SELECT chunk_text FROM document_chunks
         WHERE section_id = %s AND embedding IS NOT NULL
@@ -363,14 +399,17 @@ def _cited_chunk(cursor, section_id, units, query_embedding):
     return None
 
 def temporal_start(query):
-    # None: nem időbeli kérdés - különben az idősor kezdete 
+    """Az időbeli kérdés idősorának kezdete (a legkorábbi említett év, vagy a kezdetek); nem időbeli kérdésnél ``None``."""
     years = [int(y) for y in TEMPORAL_YEAR.findall(query)]
     if not years and not TEMPORAL_WORDS.search(query):
         return None
     return datetime.date(min(years), 1, 1) if years else datetime.date.min
 
 def timeline(cursor, section_keys, start, target_date):
-    # szakaszkulcs -> szöveg: a STATES_AMOUNT-értékek változásai a kész futásokon áte
+    """Szakaszonként a számszerű értékek (``STATES_AMOUNT``) változásai a kész futásokon át.
+
+    Visszatérés: ``{szakaszkulcs: idősor szövege}``; csak a legalább egyszer változó szakaszok kerülnek bele.
+    """
     if not section_keys:
         return {}
     cursor.execute("""
@@ -417,7 +456,10 @@ def timeline(cursor, section_keys, start, target_date):
     return out
 
 def text_timeline(cursor, section_keys, start, target_date):
-    # szakaszkulcs -> szöveg: a szakasz szövegének változásai a törvény időállapotai között, szó szerinti mondatokkal
+    """Szakaszonként a szöveg változásai a törvény időállapotai között, szó szerinti mondatokkal.
+
+    Visszatérés: ``{szakaszkulcs: változások szövege}`` a ``section_changes`` táblából, a ``KG_DIFF_*`` keretekkel.
+    """
     if not section_keys:
         return {}
     keys = [_split_key(s) for s in section_keys]
@@ -450,8 +492,11 @@ def text_timeline(cursor, section_keys, start, target_date):
     return {sk: "\n".join(line + q for line, q in v) for sk, v in steps.items()}
 
 def _query_rank(cursor, candidates, query_embedding, target_date):
-    # a gráfrangsor és a kérdéshez mért hasonlóság (a szakasz legközelebbi chunkja) rangfúziója;
-    # azonos gráfpontszám azonos rangot kap, így a holtversenyt a hasonlóság dönti el, nem a szakaszkulcs
+    """A gráfrangsor és a kérdéshez mért hasonlóság rangfúziója (``RRF_K``).
+
+    A hasonlóság a szakasz legközelebbi chunkja; azonos gráfpontszám azonos rangot kap, így a holtversenyt a
+    hasonlóság dönti el, nem a szakaszkulcs.
+    """
     versions = _section_versions(cursor, sorted({_split_key(s) for s, _, _ in candidates}), target_date)
     ids = {versions[_split_key(s)][0]: s for s, _, _ in candidates if _split_key(s) in versions}
     cursor.execute("""
@@ -468,10 +513,19 @@ def _query_rank(cursor, candidates, query_embedding, target_date):
     return sorted(candidates, key=lambda c: (-fused(c), c[0])), sim
 
 def _split_key(section_key):
+    """A szakaszkulcs részei: ``section:AFA:188. §`` -> ``('AFA', '188. §')``."""
     _, topic, num = section_key.split(":", 2)
     return topic, num
 
 def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_date=None, char_budget=KG_CHAR_BUDGET, variant=None):
+    """A ``kg`` mód gráfrésze: a seedek után a gráfból jött szakaszok és a segédsorok.
+
+    Lépések: fogalomillesztés (szó szerint és vektorosan), jelöltpontozás, rangfúzió a kérdéshez mért
+    hasonlósággal, szakaszonként egy chunk a ``char_budget`` keretig, végül ``[Fogalom]``, ``[Számszerű tény]``,
+    ``[Kapcsolat]`` és időbeli kérdésnél ``[Időbeli változás]`` sorok (a keret legfeljebb 30%-a). Ha nincs kész
+    futás a kérdés dátumáig, vagy a gráf nem ad semmit, a statisztika jelzi a visszaesést. Visszatérés:
+    ``(sorok, stats)``.
+    """
     if target_date is None:
         target_date = datetime.date.today()
     variant = variant or "full"
@@ -544,6 +598,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
     aux_budget = int(char_budget * KG_AUX_SHARE)
 
     def emit(key, text, limit):
+        """Hozzáad egy sort a kontextushoz, ha a szakasz hatályos és a ``limit`` keret engedi."""
         nonlocal used
         v = versions.get(key)
         if not v:
@@ -577,7 +632,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         else:
             status[sk] = "budget"
 
-    # a statsban a kontextusba került sorok száma 
+    # a statsban a kontextusba került sorok száma
     limit = used + aux_budget
     # időbeli kérdésnél a változási blokk az elsőbbségi kiegészítő sor
     tl_keys = [s for s in tl_keys if s in seed_set or status.get(s) == "kept"]

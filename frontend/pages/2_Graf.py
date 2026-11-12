@@ -75,10 +75,12 @@ LAW_COLORS = {"AFA": "#3B82F6", "SZJA": "#10B981"}
 
 
 def edge_label(t):
+    """Az éltípus felirata: ``magyar név (KÓD)``; ismeretlen típusnál maga a kód."""
     return f"{EDGE_INFO[t][0]} ({t})" if t in EDGE_INFO else t
 
 
 def glossary(items):
+    """Markdown-lista a súgóhoz: ``- **név**: magyarázat`` soronként."""
     return "\n".join(f"- **{name}**: {text}" for name, text in items)
 PALETTE = ["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#f472b6", "#22d3ee", "#a3e635", "#fb923c",
            "#e879f9", "#94a3b8", "#facc15", "#2dd4bf", "#c084fc", "#fda4af"]
@@ -86,6 +88,7 @@ PALETTE = ["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#f472b6", "#2
 
 @st.cache_data(ttl=600, show_spinner=False)
 def query(sql, params=None):
+    """Lefuttat egy SQL-lekérdezést saját kapcsolaton, és visszaadja a sorokat."""
     conn = psycopg2.connect(DB_URL)
     try:
         with conn.cursor() as cur:
@@ -96,6 +99,7 @@ def query(sql, params=None):
 
 
 def kg_graph(run_id):
+    """Egy tudásgráf-futás csomópontjai (metrikákkal) és élei a megjelenítéshez."""
     nodes = query("""
         SELECT n.id, n.node_type, n.node_key, n.label, l.topic, n.section_number,
                left(n.properties->>'definition', 600), n.properties->>'df', m.pagerank, m.degree, m.betweenness
@@ -114,6 +118,7 @@ def kg_graph(run_id):
 
 
 def citation_graph(day):
+    """A ``day`` napon hatályos hivatkozási gráf csomópontjai (metrikákkal) és élei a megjelenítéshez."""
     edges = query("""
         SELECT l.topic, sr.src_section_number, COALESCE(sr.dst_law_topic, l.topic), sr.dst_section_number,
                sr.ref_type, left(min(sr.raw_match), 200), count(*)
@@ -129,6 +134,7 @@ def citation_graph(day):
     ids, nodes, out_e = {}, [], []
 
     def node(topic, sec):
+        """A szakasz csomópontjának azonosítója; első előfordulásnál felveszi a csomópontot."""
         if (topic, sec) not in ids:
             ids[(topic, sec)] = len(ids) + 1
             pr, deg, bw = met.get((topic, sec), (None, None, None))
@@ -147,7 +153,7 @@ sb = st.sidebar
 kind = sb.radio("Gráf", ["Tudásgráf (KG)", "Hivatkozási gráf"])
 
 if kind == "Tudásgráf (KG)":
-    runs = query("SELECT id, snapshot_date, builder_version FROM kg_runs WHERE status = 'ready' " "ORDER BY snapshot_date DESC, id DESC;")
+    runs = query("SELECT id, snapshot_date, builder_version FROM kg_runs WHERE status = 'ready' ORDER BY snapshot_date DESC, id DESC;")
     if not runs:
         st.warning("Nincs kész (ready) KG-futás.")
         st.stop()

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-LLM_MODEL = os.getenv("JUDGE_MODEL", "qwen2.5:7b")    
+LLM_MODEL = os.getenv("JUDGE_MODEL", "qwen2.5:7b")
 
 NLI_MODEL_NAME = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 
@@ -34,9 +34,11 @@ _nli = None
 _nli_active = False
 
 def nli_device() -> str:
+    """Az NLI eszköze: ``cuda``, ha engedélyezett és elérhető, különben ``cpu``."""
     return "cuda" if NLI_DEVICE == "cuda" and torch.cuda.is_available() else "cpu"
 
 def get_nli():
+    """Az NLI tokenizáló, modell és címkeindexek; az első híváskor töltődnek be (CPU-RAM-ba)."""
     global _nli
     if _nli is None:
         from transformers import AutoTokenizer, AutoModelForSequenceClassification
@@ -51,6 +53,7 @@ def get_nli():
     return _nli
 
 def ollama_unload():
+    """Kiüríti az Ollama betöltött modelljeit (``keep_alive: 0``), és megvárja a VRAM felszabadulását."""
     names = [m["name"] for m in requests.get(f"{OLLAMA_HOST}/api/ps", timeout=10).json().get("models", [])]
     if not names:
         return names
@@ -65,6 +68,10 @@ def ollama_unload():
 
 @contextmanager
 def nli_session():
+    """Kontextuskezelő: az NLI-modell idejére a GPU-ra kerül, utána vissza a CPU-ra.
+
+    GPU-n előbb kiüríti az Ollamát, a végén felszabadítja a VRAM-ot. Egymásba ágyazva csak a külső hat.
+    """
     global _nli_active
     if _nli_active:
         yield
@@ -86,15 +93,17 @@ def nli_session():
             torch.cuda.empty_cache()
 
 def _judge_num_ctx(prompt: str):
+    """A bíró ``num_ctx`` értéke a prompt hossza alapján; ha nem fér a maximumba, ``None``."""
     needed = int(len(prompt) / JUDGE_CHARS_PER_TOKEN) + JUDGE_NUM_PREDICT + 256
     if needed > JUDGE_NUM_CTX_MAX:
         return None
     return max(JUDGE_NUM_CTX_MIN, needed)
 
 def ask_llm_json(prompt: str):
+    """JSON-választ kér a bíró modelltől; túl hosszú prompt vagy hibás válasz esetén ``None``."""
     num_ctx = _judge_num_ctx(prompt)
     if num_ctx is None:
-        print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, " f"max num_ctx {JUDGE_NUM_CTX_MAX})")
+        print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, max num_ctx {JUDGE_NUM_CTX_MAX})")
         return None
     body = {
         "model": LLM_MODEL,
@@ -117,7 +126,7 @@ def ask_llm_json(prompt: str):
         try:
             return json.loads(result_text)
         except json.JSONDecodeError as e:
-            print(f"JSON parse hiba: {e} (prompt {len(prompt)} kar, num_ctx {num_ctx}, " f"beolvasott token {data.get('prompt_eval_count')})")
+            print(f"JSON parse hiba: {e} (prompt {len(prompt)} kar, num_ctx {num_ctx}, beolvasott token {data.get('prompt_eval_count')})")
             return None
     except Exception as e:
         print(f"Hiba: {e}")
@@ -136,6 +145,7 @@ Kérdés: {query}
 """
 
 def _judge_score(**fields):
+    """A bíró 0 és 1 közé szorított pontja a kitöltött promptra; hiba esetén ``None``."""
     result = ask_llm_json(_JUDGE_PROMPT.format(**fields))
     if result is None or "score" not in result:
         return None
@@ -146,26 +156,35 @@ def _judge_score(**fields):
     return round(max(0.0, min(1.0, score)), 2)
 
 def score_context_relevance(query: str, context: str):
+    """Context relevance: mennyire releváns a kontextus a kérdéshez (LLM-bíró, 0–1)."""
     return _judge_score(task="a megadott forrásszöveg mennyire releváns a kérdés megválaszolásához.",
                         scale="0.0 = teljesen irreleváns, 1.0 = teljesen releváns.",
                         query=query, label="Szöveg", text=context)
 
 def score_answer_relevance(query: str, answer: str):
+    """Answer relevance: mennyire válaszolja meg a válasz a kérdést (LLM-bíró, 0–1)."""
     return _judge_score(task="a megadott válasz mennyire pontosan és relevánsan válaszolja meg a feltett kérdést.",
                         scale="0.0 = egyáltalán nem válaszolja meg, 1.0 = tökéletesen megválaszolja.",
                         query=query, label="Válasz", text=answer[:4000])
 
 def answer_sentences(answer: str) -> list:
+    """A válasz mondatai (a túl rövideket kihagyva); ha egy sem marad, maga a válasz."""
     parts = [s.strip() for s in _SENTENCE_RE.split(answer.strip())]
     sents = [s for s in parts if len(s) >= NLI_MIN_SENTENCE_CHARS]
     return sents or ([answer.strip()] if answer.strip() else [])
 
 def context_windows(context: str, tok) -> list:
+    """A kontextus átfedő, ``NLI_WINDOW_TOKENS`` hosszú ablakai ``NLI_STRIDE`` lépéssel."""
     ids = tok(context, add_special_tokens=False)["input_ids"]
     starts = range(0, max(1, len(ids) - NLI_WINDOW_TOKENS + NLI_STRIDE), NLI_STRIDE)
     return [tok.decode(ids[s:s + NLI_WINDOW_TOKENS]) for s in starts]
 
 def score_groundedness_nli(context: str, answer: str):
+    """Groundedness NLI-vel (``nli-window-v1``): a válasz mondatai a kontextus ablakaihoz mérve.
+
+    Mondatonként a legjobb ablak pontja (entailment − 0,8·contradiction − 0,3·neutral), a végső pont a mondatok
+    átlaga. Hiba vagy üres bemenet esetén ``None``.
+    """
     try:
         tok, model, labels = get_nli()
         sents = answer_sentences(answer)
@@ -191,8 +210,9 @@ def score_groundedness_nli(context: str, answer: str):
     except Exception as e:
         print(f"NLI hiba: {e}")
         return None
-    
+
 def validate(query: str, context: str, answer: str) -> dict:
+    """A RAG-triád: context relevance, groundedness és answer relevance egy válaszra."""
     context_relevance = score_context_relevance(query, context)
     answer_relevance = score_answer_relevance(query, answer)
     return {"context_relevance": context_relevance, "groundedness": score_groundedness_nli(context, answer), "answer_relevance": answer_relevance}

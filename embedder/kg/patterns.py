@@ -1,9 +1,9 @@
 # Mintaalapú fogalom–fogalom kapcsolatok a tudásgráfhoz
 # A jogszabályszöveg formulás: a mondatszerkezet adja a kapcsolat típusát és irányát.
-# A minta szövegtartományokat jelöl ki, a fogalmat a meglévő ConceptMatcher csak a tartományon belül keresi. 
+# A minta szövegtartományokat jelöl ki, a fogalmat a meglévő ConceptMatcher csak a tartományon belül keresi.
 #
 # Minták és irányok:
-#   exempts        "X mentes az Y alól" / "Mentes az Y alól X"   → X -EXEMPTS-> Y 
+#   exempts        "X mentes az Y alól" / "Mentes az Y alól X"   → X -EXEMPTS-> Y
 #   subtype        "X Y-nak minősül" / "Y-nak minősül X"          → X -SUBTYPE_OF> Y
 #   not_subtype    "X nem minősül Y-nak" / "nem minősül Y-nak X"  → Y -EXCLUDES-> X
 #   except         "Y, kivéve X"                                  → Y -EXCLUDES-> X
@@ -43,6 +43,7 @@ _COND_RE = re.compile(r"\s*,?\s*(?:ha|amennyiben|hogy|akkor)\b")
 _COLON_RE = re.compile(r"\s*:")
 
 def _paren_ranges(text):
+    """A legkülső zárójelpárok tartományai ``(kezdet, vég)`` alakban."""
     out, depth, start = [], 0, 0
     for i, ch in enumerate(text):
         if ch == "(":
@@ -58,9 +59,11 @@ def _paren_ranges(text):
     return out
 
 def _inside(pos, ranges):
+    """Igaz, ha a pozíció valamelyik tartományba esik."""
     return any(s <= pos < e for s, e in ranges)
 
 def _paragraphs(text):
+    """A szöveg bekezdései ``(bekezdésjel, szöveg)`` párokként; jel nélküli szövegnél egyetlen pár."""
     marks = list(_PARA_RE.finditer(text))
     if not marks:
         return [("", text)]
@@ -71,6 +74,7 @@ def _paragraphs(text):
     return out
 
 def sentences(text):
+    """A bekezdés mondatai; zárójelen belül, sorszám, római szám, monogram és rövidítés után nem vág."""
     parens = _paren_ranges(text)
     out, start = [], 0
     for m in _SENT_RE.finditer(text):
@@ -85,6 +89,7 @@ def sentences(text):
     return [s.strip() for s in out if s.strip()]
 
 def _list_items(text, parent=None):
+    """A felsorolás pontjainak illeszkedései (``a)``, ``b)``, … vagy ``parent`` alatt ``aa)``, ``ab)``, …), sorrendben."""
     masked = _paren_ranges(text)
     items, expected = [], "a" if parent is None else parent + "a"
     for m in _ITEM_RE.finditer(text):
@@ -96,11 +101,13 @@ def _list_items(text, parent=None):
     return items if len(items) >= 2 else []
 
 def _unit(sent, para, letters, lead, body):
+    """Egy elemzési egység: mondatsorszám, útvonal (pl. ``(2) a)``), bevezető szöveg, törzs és a kettő illesztési helye."""
     return {"sent": sent, "path": " ".join([para] + [f"{x})" for x in letters]).strip(),
             "lead": lead, "body": body, "text": f"{lead} {body}" if lead else body,
             "junction": len(lead) + 1 if lead else 0}
 
 def split_units(text):
+    """A szakasz elemzési egységei: bekezdés, mondat, pont és alpont szerint; a pontok elé a bevezető szöveg kerül."""
     units, sent = [], 0
     for para, ptext in _paragraphs(text or ""):
         for s in sentences(ptext):
@@ -124,6 +131,10 @@ def split_units(text):
     return units
 
 def _mask(text, junction):
+    """A mintakeresésből kizárt tartományok: zárójelek és gondolatjelek közti betoldások.
+
+    Visszatérés: ``(kizárt tartományok, a páratlan gondolatjelek mint tagmondathatárok)``.
+    """
     parens = _paren_ranges(text)
     ranges, loose = list(parens), []
     segs = [(0, junction - 1), (junction, len(text))] if junction else [(0, len(text))]
@@ -136,11 +147,17 @@ def _mask(text, junction):
     return sorted(ranges), loose
 
 def _skip_colon(text, pos):
+    """Átlépi a ``pos`` utáni kettőspontot, ha van."""
     m = _COLON_RE.match(text, pos)
     return m.end() if m else pos
 
 class _Unit:
+    """Egy elemzési egység a mintákhoz: szöveg, kizárt tartományok, tagmondathatárok, szavak és fogalmak.
+
+    A ``exempts``, ``qualifies`` és ``excepts`` metódus egy minta-illeszkedésből élt vagy elutasítási okot ad.
+    """
     def __init__(self, u, matcher):
+        """Előkészíti az egységet: kizárt tartományok, tagmondathatárok, szavak és a talált fogalmak."""
         self.u = u
         t = self.text = u["text"]
         self.junction = u["junction"]
@@ -152,23 +169,32 @@ class _Unit:
         self.toks = [(m.start(), m.end(), m.group(0)) for m in lx.TOKEN_RE.finditer(t) if not self.is_masked(m.start(), m.end())]
 
     def is_masked(self, s, e):
+        """Igaz, ha a tartomány kizárt részbe (zárójel, betoldás) lóg."""
         return any(rs < e and s < re_ for rs, re_ in self.masked)
 
     def left_start(self, pos):
+        """A ``pos`` előtti legközelebbi tagmondathatár vége (a tagmondat eleje)."""
         seg = self.junction if self.junction and pos >= self.junction else 0
         return max([e for _s, e in self.bounds if e <= pos] + [seg])
 
     def right_end(self, pos):
+        """A ``pos`` utáni legközelebbi tagmondathatár eleje (a tagmondat vége)."""
         return min([s for s, _e in self.bounds if s >= pos] + [len(self.text)])
 
     def tokens_in(self, lo, hi):
+        """A ``lo``–``hi`` tartományba eső szavak."""
         return [t for t in self.toks if lo <= t[0] and t[1] <= hi]
 
     def prev_word(self, pos, lo):
+        """A ``pos`` előtti utolsó szó kisbetűvel, ``lo``-n belül; ha nincs, üres."""
         prev = [t for t in self.toks if t[1] <= pos and t[0] >= lo]
         return prev[-1][2].casefold() if prev else ""
 
     def role(self, ranges):
+        """A szereptartományok fogalma: a legkülső illeszkedés, amely a főnévi szerkezet feje.
+
+        Visszatérés: ``(fogalom, None)`` vagy ``(None, ok)``, pl. ``empty_span``, ``too_long``, ``no_concept``.
+        """
         toks = [t for lo, hi in ranges for t in self.tokens_in(lo, hi)]
         if not toks:
             return None, "empty_span"
@@ -186,10 +212,12 @@ class _Unit:
         return (keys[0], min(m[0] for m in top), max(m[1] for m in top)), None
 
     def is_head(self, end, hi):
+        """Igaz, ha a fogalom után nincs szó, vagy a következő szó lezárja a főnévi szerkezetet."""
         nxt = [t for t in self.toks if t[0] >= end and t[1] <= hi][:1]
         return not nxt or nxt[0][2].casefold() in _HEAD_CLOSERS
 
     def ending_at(self, pos, lo):
+        """A ``pos`` előtt végződő fogalom (``lo``-n belül); visszatérés: ``(fogalom, None)`` vagy ``(None, ok)``."""
         prev = [t for t in self.toks if t[1] <= pos and t[0] >= lo]
         if not prev:
             return None, "empty_span"
@@ -200,15 +228,18 @@ class _Unit:
         return (ms[0][2], ms[0][0], ms[0][1]), None
 
     def _out(self, pattern, etype, src, dst, t0, t1):
+        """Sikeres esemény ``(státusz, szerep, éltípus, forrás, cél, minta, kezdet, vég)`` alakban; azonos forrás és cél esetén ``same_concept``."""
         if src[0] == dst[0]:
             return ("same_concept", None, etype, None, None, pattern, t0, t1)
         return ("ok", None, etype, src[0], dst[0], pattern, min(t0, src[1], dst[1]), max(t1, src[2], dst[2]))
 
     @staticmethod
     def _rej(reason, role, etype, pattern, t0, t1):
+        """Elutasított esemény ``(státusz, szerep, éltípus, forrás, cél, minta, kezdet, vég)`` alakban, az okkal."""
         return (reason, role, etype, None, None, pattern, t0, t1)
 
     def exempts(self, m):
+        """Az „X mentes az Y alól” minta: ``X -EXEMPTS-> Y``; tagadásnál elutasít."""
         t0, t1 = m.span()
         cs = self.left_start(t0)
         if self.prev_word(t0, cs) in _NEG:
@@ -226,6 +257,10 @@ class _Unit:
         return self._out("exempts", "EXEMPTS", x, y, t0, t1)
 
     def qualifies(self, m):
+        """A „X Y-nak minősül” minta: ``X -SUBTYPE_OF-> Y``; tagadva („nem minősül”) ``Y -EXCLUDES-> X``.
+
+        Elutasít, ha a tagadás helye nem egyértelmű, vagy valamelyik szerep nem fogalom.
+        """
         t0, t1 = m.span()
         cs = self.left_start(t0)
         rs = _skip_colon(self.text, t1)
@@ -256,6 +291,7 @@ class _Unit:
         return self._out(pattern, etype, y, x, t0, t1) if neg else self._out(pattern, etype, x, y, t0, t1)
 
     def excepts(self, m):
+        """Az „Y, kivéve X” minta: ``Y -EXCLUDES-> X``; feltételes kivételnél („kivéve, ha”) elutasít."""
         t0, t1 = m.span()
         if _COND_RE.match(self.text, t1):
             return self._rej("condition", None, "EXCLUDES", "except", t0, t1)
@@ -276,6 +312,7 @@ PATTERNS = (
 
 
 def _window(text, lo, hi, limit):
+    """Legfeljebb ``limit`` karakteres idézet a ``lo``–``hi`` hely körül, a levágott végeken „…”-vel."""
     if len(text) <= limit:
         return text
     pad = max(0, (limit - (hi - lo)) // 2)
@@ -291,6 +328,11 @@ def _window(text, lo, hi, limit):
 
 
 def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
+    """A szakasz mintaalapú fogalom–fogalom eseményei: elfogadott élek és elutasítások az okkal.
+
+    Egy kiváltó helyet és egy ``(mondat, típus, forrás, cél)`` kapcsolatot csak egyszer vesz fel. Az esemény
+    mintája, típusa, státusza, végpontjai és idézete a vak mintás ellenőrzéshez is kell.
+    """
     events, seen_trig, seen_rel = [], set(), set()
     for u in split_units(text):
         unit = _Unit(u, matcher)
@@ -317,6 +359,7 @@ def extract(text, matcher, evidence_chars=EVIDENCE_CHARS):
 
 
 def summarize(events):
+    """Mintánkénti összesítés: érintett mondatok, elfogadott élek és az elutasítások okonként."""
     out = {}
     for ev in events:
         p = out.setdefault(ev["pattern"], {"type": ev["type"], "sentences": set(), "ok": 0, "edges": set(), "rejected": {}})

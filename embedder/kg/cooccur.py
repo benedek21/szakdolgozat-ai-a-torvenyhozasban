@@ -1,5 +1,5 @@
 # Együttes előfordulási fogalom–fogalom élek a tudásgráfhoz
-# Az él típus és irány nélküli (RELATED): csak azt állítja, hogy a két fogalom ugyanabban az elemzési egységben 
+# Az él típus és irány nélküli (RELATED): csak azt állítja, hogy a két fogalom ugyanabban az elemzési egységben szerepel
 #
 # Súly: a Microsoft-féle PMI-változat
 #   pmi(x,y) = p(x,y) · log2( p(x,y) / (p(x)·p(y)) ),  p(x,y) = count(x,y) / SUM(count),  p(x) = freq(x) / SUM(freq)
@@ -27,16 +27,19 @@ FILTERS = ("min_count", "pmi_positive", "hub", "weight_pct")
 
 
 def params():
+    """Az együttes előfordulási réteg paraméterei a ``kg_runs`` metájához."""
     return {"version": COOC_VERSION, "min_count": MIN_COUNT, "hub_max_df_ratio": HUB_MAX_DF_RATIO,
             "min_edge_weight_pct": MIN_EDGE_WEIGHT_PCT, "pmi": "ms_calculate_pmi_edge_weights"}
 
 
 def matcher_for(nodes, topic):
+    """Fogalomfelismerő egy törvényhez: a teljes törvényre érvényes fogalmai és a külső jogszabályok."""
     items = lx.law_wide_concepts(nodes, topic)
     items += [(k, n["label"]) for k, n in nodes.items() if n["type"] == "external_act"]
     return lx.matcher_from_nodes(items, nodes)
 
 def unit_concepts(text, matcher):
+    """Egy egység fogalmai az első előfordulás helyével; a hosszabb fogalomba ágyazott rövidebb kimarad."""
     spans = matcher.find_spans(text, strict_case=True)
     out = {}
     for s, e, k in spans:
@@ -48,6 +51,7 @@ def unit_concepts(text, matcher):
     return dict(sorted(out.items()))
 
 def units(text):
+    """Az elemzési egységek: értelmező rendelkezésnél fogalmanként, máskor bekezdésenként és pontonként."""
     text = text or ""
     if not lx.is_definition_section(text):
         return kp.split_units(text)
@@ -62,6 +66,7 @@ def units(text):
     return out
 
 def pmi_weights(freq, count):
+    """A Microsoft-féle PMI-súly fogalompáronként: ``p(x,y) · log2(p(x,y) / (p(x) · p(y)))``."""
     total_freq = sum(freq.values())
     total_count = sum(count.values())
     out = {}
@@ -71,6 +76,7 @@ def pmi_weights(freq, count):
     return out
 
 def percentile(values, pct):
+    """A ``pct``-edik percentilis lineáris interpolációval (mint a ``numpy.percentile``); üres listára ``None``."""
     v = sorted(values)
     if not v:
         return None
@@ -80,6 +86,7 @@ def percentile(values, pct):
     return v[lo] + (v[hi] - v[lo]) * (pos - lo)
 
 def evidence_text(text, a, b, limit=EVIDENCE_CHARS):
+    """Idézet, amely mindkét fogalom előfordulását tartalmazza; ha túl messze vannak, két ablak „…”-vel."""
     lo, hi = min(a[0], b[0]), max(a[1], b[1])
     if len(text) <= limit or hi - lo <= limit:
         return kp._window(text, lo, hi, limit)
@@ -89,15 +96,21 @@ def evidence_text(text, a, b, limit=EVIDENCE_CHARS):
             + kp._window(text[first[1]:], second[0] - first[1], second[1] - first[1], half).lstrip("…"))
 
 def _ordered(sections):
-    # törvény, szakasz-sorrend, bemeneti sorrend
+    """A szakaszok determinisztikus sorrendje: törvény, szakaszszám, majd tartalom."""
     idx = sorted(range(len(sections)), key=lambda i: (
         sections[i]["topic"], lx.section_sort_key(sections[i]["section_number"]),
         sections[i]["section_number"], sections[i].get("content") or ""))
     return [sections[i] for i in idx]
 
 def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
+    """Az együttes előfordulási ``RELATED`` élek kinyerése a szakaszokból.
+
+    Szűrők sorrendben: legalább ``MIN_COUNT`` közös egység, pozitív PMI, hub-kizárás, és a PMI legalább a megmaradt
+    élek ``MIN_EDGE_WEIGHT_PCT``-edik percentilise. Visszatérés: ``(élek, riport)``; az él idézettel és a további
+    előfordulások mintáival.
+    """
     freq, count = Counter(), Counter()
-    occ = defaultdict(list)         
+    occ = defaultdict(list)
     secs_of = defaultdict(set)
     n_units = 0
     for s in _ordered(sections):
@@ -122,6 +135,7 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
     stage["pmi_positive"] = kept
 
     def hub(k):
+        """Igaz, ha a fogalom hub (a szakaszok túl nagy hányadában szerepel)."""
         return lx.is_hub(df.get(k, 0), n_sections.get(lx.key_topic(k), 0))
 
     kept = [p for p in kept if not hub(p[0]) and not hub(p[1])]
@@ -152,5 +166,6 @@ def extract(sections, matchers, df, n_sections, evidence_chars=EVIDENCE_CHARS):
     return edges, report
 
 def edge_props(e):
+    """Az él ``properties`` mezője a ``kg_edges`` táblához."""
     return {"count": e["count"], "pmi": e["pmi"], "sections": e["sections"],
             "evidence_more": e["evidence_more"], "path": e["path"], "cooc_version": COOC_VERSION}

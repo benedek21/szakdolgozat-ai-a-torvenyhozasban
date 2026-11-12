@@ -70,6 +70,7 @@ METRIC_TEXT = {
 
 
 def explain(t):
+    """Egy döntési teszt szöveges magyarázata: a különbség nagysága, nyerések, konfidencia-intervallum, ítélet."""
     name = METRIC_TEXT.get(t["metric"], (t["metric"],))[0]
     d, lo, hi, p = t["mean_diff"], t["ci_low"], t["ci_high"], t["wilcoxon_p_holm_primary"]
     size = f"{abs(d) * 100:.1f} százalékponttal" if t["metric"].startswith("recall") else f"{abs(d):.3f} ponttal"
@@ -77,7 +78,7 @@ def explain(t):
            f"{t['n']} kérdésből {t['wins']} kérdésnél a KG volt jobb, {t['losses']} kérdésnél a rerank, "
            f"{t['ties']} kérdésnél egyforma. ")
     if lo > 0:
-        out += (f"A konfidencia-intervallum teljes egészében nulla fölött van, és a korrigált p = {p:.3f} < 0,05: " "az előny nem a véletlen műve.")
+        out += (f"A konfidencia-intervallum teljes egészében nulla fölött van, és a korrigált p = {p:.3f} < 0,05: az előny nem a véletlen műve.")
     elif hi < 0:
         out += "A konfidencia-intervallum teljesen nulla alatt van: a rerank megbízhatóan jobb."
     else:
@@ -90,6 +91,7 @@ VERDICTS = ["a KG jobb", "nincs kimutatható különbség", "a rerank jobb"]
 
 @st.cache_data(ttl=600, show_spinner=False)
 def load_graph_series():
+    """A hivatkozási gráf metrikái minden verziódátumra (az időbeli grafikonokhoz)."""
     conn = psycopg2.connect(os.getenv("DATABASE_URL"))
     try:
         return pd.read_sql("""
@@ -104,6 +106,7 @@ def load_graph_series():
 
 @st.cache_data
 def load_report(mtime):
+    """A mérési riport (``report.json``); az ``mtime`` csak a gyorsítótár kulcsa, így a fájl változásakor újratölt."""
     return json.loads(REPORT.read_text(encoding="utf-8"))
 
 
@@ -122,6 +125,7 @@ qtype = c1.selectbox("Kérdéstípus", list(TYPES), format_func=TYPES.get)
 
 
 def row(mode, qtype):
+    """A módok összehasonlító táblázatának egy sora (mód és kérdéstípus); ha nincs adat, ``None``."""
     s = summary.get(f"{qtype}|{mode}")
     if not s:
         return None
@@ -135,7 +139,10 @@ def row(mode, qtype):
 
 @st.cache_data
 def load_per_question(mtime):
-    # a riport csak átlagot tárol: a szóráshoz kérdésenként az ismétlések átlaga kell, a rekordokból
+    """Kérdésenkénti értékek a szóráshoz: az ismétlések átlaga a rekordokból.
+
+    A riport csak átlagot tárol. Az ``mtime`` csak a gyorsítótár kulcsa.
+    """
     sys.path.append("/app/embedder")
     import retrieval_metrics as rm
     sc = {(r["mode"], r.get("variant"), r["repeat"], r["question_id"]): r
@@ -371,7 +378,7 @@ LOUVAIN_SEED = 42       # rögzített: a csoportok futásról futásra azonosak
 
 @st.cache_data(ttl=600, show_spinner=False)
 def load_citation_structure():
-    # a ma hatályos hivatkozási gráf láncai és csoportjai; ugyanaz a csomópont- és élszűrés, mint a graph_analysis.py-ban
+    """A ma hatályos hivatkozási gráf láncai és csoportjai; ugyanaz a csomópont- és élszűrés, mint a ``graph_analysis.py``-ban."""
     conn = psycopg2.connect(os.getenv("DATABASE_URL"))
     try:
         nodes = pd.read_sql("""
@@ -510,7 +517,7 @@ else:
             tooltip=[alt.Tooltip("datum:T", title="dátum", format="%Y-%m-%d"),
                      alt.Tooltip("ertek:Q", title=name, format=",.5~f")])
             .properties(title=name, height=170), use_container_width=True)
-    st.caption("Minden kis ábra saját függőleges skálát használ (nem nulláról indul): a változás iránya összevethető, " "a nagysága a tengelyről olvasandó.")
+    st.caption("Minden kis ábra saját függőleges skálát használ (nem nulláról indul): a változás iránya összevethető, a nagysága a tengelyről olvasandó.")
 
     leaders = top["szakasz"].value_counts()
     pick = st.multiselect("Szakaszok PageRankje (legfeljebb 3)", sorted(gm["szakasz"].unique()), default=list(leaders.index[:3]), max_selections=3)

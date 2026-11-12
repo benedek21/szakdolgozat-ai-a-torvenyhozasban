@@ -1,8 +1,8 @@
 # Hibrid tudásgráf.
 # Csomópontok: law, part, chapter, section, concept, external_act, amount.
 # Élek: PART_OF, DEFINES, ABOUT, MENTIONS, DEFINED_USING, SAME_TERM, CITES, REFERS_TO, STATES_AMOUNT,
-# a mintaalapú fogalom–fogalom kapcsolatok: EXEMPTS, SUBTYPE_OF, EXCLUDES; 
-# az együttes előfordulási réteg: RELATED, irány nélkül.       
+# a mintaalapú fogalom–fogalom kapcsolatok: EXEMPTS, SUBTYPE_OF, EXCLUDES;
+# az együttes előfordulási réteg: RELATED, irány nélkül.
 
 import os
 import sys
@@ -17,14 +17,14 @@ from kg import lexicon as lx
 from kg import patterns as kp
 from kg import cooccur as kc
 
-BUILDER_VERSION = "kg-det-v7"       
+BUILDER_VERSION = "kg-det-v7"
 DB_URL = os.getenv("DATABASE_URL")
 
 MAX_DEFINITION_CHARS = 1500
 CHAPTER_ABOUT_WEIGHT = 0.3       # a fejezetcím gyengébb téma-jel, mint a § feletti alcím
 MAX_EVIDENCE_CHARS = kp.EVIDENCE_CHARS
 AMOUNT_CONCEPT_MIN_IDF = 2.0     # összeg <-> fogalom él csak kellően specifikus fogalomra
-VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"   
+VERIFIED_PATTERNS_FILE = "/app/kg/patterns_verified.tsv"
 
 
 def load_verified(path=VERIFIED_PATTERNS_FILE):
@@ -56,10 +56,12 @@ _COLS = ("law_id", "topic", "short_name", "section_number", "content", "part", "
          "chapter_title", "section_title", "version_id", "valid_from", "valid_to")
 
 def load_sections_db(cur, snapshot_date):
+    """A ``snapshot_date`` napon hatályos szakaszok szótárakként (szöveg, hierarchia, törvény)."""
     cur.execute(_SECTIONS_SQL, {"d": snapshot_date})
     return [dict(zip(_COLS, row)) for row in cur.fetchall()]
 
 def load_citations_db(cur, snapshot_date):
+    """A ``snapshot_date`` napon hatályos belső és ÁFA–SZJA hivatkozások, szakaszpáronként összesítve."""
     cur.execute("""
         SELECT sr.law_id, sr.src_section_number, COALESCE(lt.id, sr.law_id), sr.dst_section_number, count(*)
         FROM section_references sr
@@ -73,13 +75,20 @@ def load_citations_db(cur, snapshot_date):
 
 
 class KGBuilder:
+    """A tudásgráf determinisztikus építője: csomópontok és élek a szakaszokból és a hivatkozásokból.
+
+    Minden él a forrásszakaszra vezethető vissza; típusos fogalom–fogalom él csak a vak mintán ellenőrzött
+    listából (``patterns_verified.tsv``) kerül be.
+    """
     def __init__(self):
+        """Üres csomópont- és éltár, valamint a vak mintán ellenőrzött típusos élek beolvasása."""
         self.nodes = {}                 # key -> dict
         self.edges = {}                 # (src, dst, type, method, source_section) -> dict
         self.verified = load_verified()
 
     # csomópontok, élek
     def node(self, key, node_type, label, law_id=None, section_number=None, **props):
+        """Felvesz egy csomópontot, vagy a meglévőt kiegészíti a megadott tulajdonságokkal; visszatérés: a csomópont."""
         n = self.nodes.get(key)
         if n is None:
             n = {"key": key, "type": node_type, "label": label, "law_id": law_id, "section_number": section_number, "props": {}}
@@ -88,6 +97,7 @@ class KGBuilder:
         return n
 
     def edge(self, src, dst, edge_type, method, weight=1.0, evidence=None, source=None, **props):
+        """Felvesz egy élt (hurokél nélkül); azonos kulcsú élnél a súly nő, a tulajdonságok kiegészülnek."""
         if src == dst:
             return
         src_sec = source[1] if source else ""
@@ -103,9 +113,14 @@ class KGBuilder:
 
     @staticmethod
     def section_key(topic, num):
+        """A szakasz-csomópont kulcsa ``section:<téma>:<szakasz>`` alakban."""
         return f"section:{topic}:{num}"
 
     def add_concept(self, topic, law_id, label, origin, section, definition=None, scope=None):
+        """Felvesz egy fogalmat a forrásával (eredet, szakasz, meghatározás, hatókör).
+
+        A túl rövid, túl hosszú vagy csak számból álló címkét elveti; visszatérés: a kulcs vagy ``None``.
+        """
         label = lx.normalize_label(label)
         if len(label) < 2 or len(label.split()) > 12 or label.isdigit():
             return None
@@ -129,6 +144,11 @@ class KGBuilder:
         return key
 
     def build(self, sections, citations=()):
+        """A teljes gráf felépítése, rögzített sorrendben.
+
+        Szerkezet, fogalmak, tulajdonnevek, említések, együttes előfordulás, mintaalapú kapcsolatok, meghatározásbeli
+        fogalmak, azonos kifejezések, hivatkozások, számszerű tények. Visszatérés: ``self``.
+        """
         by_law = defaultdict(list)
         for s in sections:
             by_law[s["topic"]].append(s)
@@ -148,6 +168,7 @@ class KGBuilder:
         return self
 
     def _structure(self, topic, secs):
+        """Törvény, rész, fejezet és szakasz csomópontok, valamint a köztük futó ``PART_OF`` élek."""
         law_id, name = secs[0]["law_id"], secs[0]["short_name"]
         law_key = f"law:{topic}"
         self.node(law_key, "law", name, law_id=law_id)
@@ -180,6 +201,11 @@ class KGBuilder:
                     self.edge(sk, ck, "ABOUT", "structure", weight=CHAPTER_ABOUT_WEIGHT, source=(law_id, s["section_number"]), level="chapter")
 
     def _concepts(self, topic, secs):
+        """Fogalmak a meghatározásokból, a rövidítésekből és a szakaszcímekből.
+
+        Élek: ``DEFINES`` (szakasz -> fogalom vagy külső jogszabály) és ``ABOUT`` (szakasz -> címbeli fogalom; az örökölt
+        cím fél súllyal).
+        """
         law_id = secs[0]["law_id"]
         for s in secs:
             text, num = s["content"] or "", s["section_number"]
@@ -222,13 +248,17 @@ class KGBuilder:
                           inherited=inherited)
 
     def _proper_nouns(self, by_law):
-        # a tulajdonnévszerű fogalom csak nagybetűvel illeszkedik, a jelölést a csomópont hordozza
+        """Megjelöli a tulajdonnév-jellegű fogalmakat; ezek csak nagy kezdőbetűvel illeszkednek."""
         for topic, secs in by_law.items():
             items = lx.law_wide_concepts(self.nodes, topic)
             for k, (upper, total) in lx.proper_noun_concepts(items, (s["content"] for s in secs)).items():
                 self.nodes[k]["props"].update(case_sensitive=True, upper_mid_sentence=[upper, total])
 
     def _mentions(self, by_law):
+        """``MENTIONS`` (fogalom) és ``REFERS_TO`` (külső jogszabály) élek a szakaszszövegekből.
+
+        Közben kiszámolja a fogalmak dokumentumgyakoriságát (df) és idf-jét, valamint a szakaszszámot törvényenként.
+        """
         self._matchers = {t: kc.matcher_for(self.nodes, t) for t in by_law}
         df = Counter()
         n_docs = defaultdict(int)
@@ -251,7 +281,10 @@ class KGBuilder:
                 n["props"]["idf"] = round(lx.idf(df.get(k, 0), docs), 4)
 
     def _relations(self, by_law):
-        # mintaalapú fogalom–fogalom kapcsolatok: ugyanaz az illesztő, mint a MENTIONS-nél
+        """Mintaalapú fogalom–fogalom kapcsolatok, ugyanazzal az illesztővel, mint a ``MENTIONS``.
+
+        Minden eseményt megőriz a riporthoz; élként csak a vak mintán ellenőrzött kapcsolat kerül be (``verified_by``).
+        """
         self.pattern_events = []
         for topic, secs in by_law.items():
             matcher = self._matchers[topic]
@@ -270,7 +303,7 @@ class KGBuilder:
                                   verified_by=verified_by)
 
     def _cooccurrence(self, by_law):
-        # RELATED: két fogalom ugyanabban az elemzési egységben van
+        """``RELATED`` élek: két fogalom ugyanabban az elemzési egységben (PMI-súllyal, szűrve)."""
         sections = [s for topic in sorted(by_law) for s in by_law[topic]]
         df = {k: n["props"].get("df", 0) for k, n in self.nodes.items() if n["type"] == "concept"}
         edges, self.cooc_report = kc.extract(sections, self._matchers, df, self.n_sections, MAX_EVIDENCE_CHARS)
@@ -280,6 +313,7 @@ class KGBuilder:
                       source=(e["law_id"], e["section_number"]), **kc.edge_props(e))
 
     def _defined_using(self):
+        """``DEFINED_USING`` élek: a fogalom elsődleges meghatározásában említett más fogalmak."""
         for k, n in list(self.nodes.items()):
             d = n["props"].get("definition")
             if n["type"] != "concept" or not d or n["props"].get("definition_rank", 9) > 1:
@@ -290,6 +324,7 @@ class KGBuilder:
                     self.edge(k, other, "DEFINED_USING", "lexicon", source=(n["law_id"], n["props"].get("definition_section")))
 
     def _same_term(self):
+        """``SAME_TERM`` élek az azonos szótövű fogalmak között (pl. ugyanaz a kifejezés a két törvényben)."""
         by_stem = defaultdict(list)
         for k, n in self.nodes.items():
             if n["type"] == "concept":
@@ -301,6 +336,10 @@ class KGBuilder:
                     self.edge(keys[i], keys[j], "SAME_TERM", "lexicon")
 
     def _citations(self, sections, citations):
+        """``CITES`` élek a hivatkozási táblából, a hivatkozott bekezdésekkel és pontokkal.
+
+        A gráfon kívüli végpontú (lógó) hivatkozás kimarad; a számukat a ``dangling_citations`` tárolja.
+        """
         topic_of = {s["law_id"]: s["topic"] for s in sections}
         content = {(s["law_id"], s["section_number"]): s["content"] or "" for s in sections}
         missing = 0
@@ -316,6 +355,10 @@ class KGBuilder:
         self.dangling_citations = missing
 
     def _amounts(self, by_law):
+        """Számszerű tények: ``STATES_AMOUNT`` (szakasz -> összeg) és ``AMOUNT_OF`` (összeg -> fogalom) élek.
+
+        Az összeghez a mondatában szereplő, elég specifikus (``AMOUNT_CONCEPT_MIN_IDF``) fogalmak kapcsolódnak, legfeljebb 8.
+        """
         for topic, secs in by_law.items():
             matcher = self._matchers[topic]
             for s in secs:
@@ -331,6 +374,7 @@ class KGBuilder:
                         self.edge(ak, ck, "AMOUNT_OF", "lexicon", evidence=a["sentence"], source=(s["law_id"], s["section_number"]))
 
     def stats(self):
+        """A gráf statisztikája: csomópont- és éltípusok, fogalom-eredetek, lefedettség."""
         nt = Counter(n["type"] for n in self.nodes.values())
         et = Counter(f"{e['type']}/{e['method']}" for e in self.edges.values())
         origins = Counter(o for n in self.nodes.values() if n["type"] == "concept" for o in n["props"].get("origins", []))
@@ -348,10 +392,12 @@ class KGBuilder:
         }
 
 def embedding_model():
+    """A fogalom-embedding modellje (ugyanaz, mint a chunkoké)."""
     import rag
     return rag.EMBEDDING_MODEL
 
 def embed_concepts(builder, device=None):
+    """A fogalmak embeddingje ``passage: címke: definíció`` szöveggel; visszatérés: ``{kulcs: vektor}``."""
     import torch
     from sentence_transformers import SentenceTransformer
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -369,6 +415,7 @@ def embed_concepts(builder, device=None):
     return dict(zip(keys, (v.tolist() for v in vecs)))
 
 def write_db(conn, builder, snapshot_date, params, embeddings):
+    """Kiírja a gráfot egy új ``kg_runs`` futásba (``building`` -> ``ready``), és visszaadja a futás azonosítóját."""
     from psycopg2.extras import execute_values, Json
     cur = conn.cursor()
     cur.execute("""INSERT INTO kg_runs (snapshot_date, builder_version, params, status)
@@ -401,6 +448,7 @@ def write_db(conn, builder, snapshot_date, params, embeddings):
     return run_id
 
 def _print_report(builder):
+    """Kiírja a gráf statisztikáját és a leggyakrabban említett fogalmakat."""
     st = builder.stats()
     print(json.dumps(st, ensure_ascii=False, indent=2))
     concepts = [n for n in builder.nodes.values() if n["type"] == "concept"]
@@ -418,6 +466,7 @@ def _print_report(builder):
     _print_cooccurrence(builder)
 
 def _print_patterns(builder, summary):
+    """Kiírja a mintaalapú kapcsolatok összesítését: mintánként elfogadott, élként felvett és elutasított."""
     events = builder.pattern_events
     print(f"\nMintaalapú kapcsolatok ({kp.PATTERN_VERSION}; a gráfba csak az ellenőrzött élek kerülnek):")
     print(f"  {'minta':<14} {'típus':<14} {'mondat':>6} {'ok':>5} {'él':>5}  eldobva okonként")
@@ -439,11 +488,12 @@ def _print_patterns(builder, summary):
               f"{e['path']}; {builder.verified[(e['type'], e['src'], e['dst'], e['evidence'])]}]")
 
 def _print_cooccurrence(builder, top=15):
+    """Kiírja az együttes előfordulási réteg szűrési lépcsőit, a PMI-eloszlást és a legerősebb éleket."""
     import statistics
     rep = builder.cooc_report
     edges = builder.cooc_edges
     label = lambda key: builder.nodes[key]["label"]
-    print(f"\nEgyüttes előfordulási réteg ({kc.COOC_VERSION}): {rep['units']} egység, " f"{rep['concepts_in_units']} fogalom szerepel egységben")
+    print(f"\nEgyüttes előfordulási réteg ({kc.COOC_VERSION}): {rep['units']} egység, {rep['concepts_in_units']} fogalom szerepel egységben")
     print("  jelölt párok és szűrők:")
     names = {"candidates": "jelölt pár", "min_count": f"count >= {kc.MIN_COUNT}", "pmi_positive": "pmi > 0",
              "hub": f"hub-kizárás (df/szakasz > {kc.HUB_MAX_DF_RATIO})",
@@ -476,6 +526,7 @@ def _print_cooccurrence(builder, top=15):
         print(f"      „{e['evidence']}”")
 
 def main():
+    """Parancssor: tudásgráf építése a mai vagy a ``--date`` napra, fogalom-embeddinggel, új ``kg_runs`` futásként."""
     ap = argparse.ArgumentParser(description="Hibrid tudásgráf")
     ap.add_argument("--date", default=None, help="hatályállapot (YYYY-MM-DD), alapértelmezés: ma")
     ap.add_argument("--no-embed", action="store_true", help="fogalom-embedding nélkül")

@@ -13,6 +13,7 @@ MODEL_NAME = "intfloat/multilingual-e5-large"
 BATCH_SIZE = 64
 
 def get_device():
+    """``cuda``, ha van GPU, különben ``cpu``; a választást kiírja."""
     if torch.cuda.is_available():
         print(f"GPU elérhető: {torch.cuda.get_device_name(0)}")
         return "cuda"
@@ -20,7 +21,11 @@ def get_device():
     return "cpu"
 
 def run_embedding():
-    # feltölti az embedding vektorokat a document_chunks táblába; csak a vektor nélküli chunkokat dolgozza fel
+    """Feltölti az embedding-vektorokat a ``document_chunks`` táblába.
+
+    Csak a vektor nélküli chunkokat dolgozza fel. Előbb átveszi a vektort a szó szerint azonos szövegű, már
+    vektorizált chunktól, a maradékot szövegenként egyszer kódolja (``passage:`` előtaggal, normalizálva).
+    """
     device = get_device()
 
     print(f"Modell betöltése: {MODEL_NAME}")

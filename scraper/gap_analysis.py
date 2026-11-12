@@ -4,18 +4,19 @@ STATUS_LABELS = [("unchanged", "Változatlan: "), ("modified", "Módosított: ")
 
 
 def print_counts(stats, indent):
+    """Kiírja az állapotonkénti (új, törölt, módosult, változatlan) szakaszszámokat."""
     for status, label in STATUS_LABELS:
         print(f"{indent}{label}{stats.get(status, 0)}")
 
 
 def section_hashes(cursor, version_id):
-    # {section_number: content_hash}
+    """Egy verzió szakaszainak tartalom-ujjlenyomata: ``{szakaszszám: hash}``."""
     cursor.execute("SELECT section_number, content_hash FROM law_sections WHERE version_id = %s;", (version_id,))
     return dict(cursor.fetchall())
 
 
 def run_gap_analysis():
-    # összehasonlítja az egymást követő verziókat törvényenként és feltölti a section_changes táblát
+    """Törvényenként összeveti az egymást követő verziókat, és feltölti a ``section_changes`` táblát."""
     with session() as (conn, cursor):
         cursor.execute("SELECT id, short_name FROM laws ORDER BY id;")
         laws = cursor.fetchall()
@@ -65,7 +66,7 @@ def run_gap_analysis():
                 conn.commit()
 
             print(f"\n  {law_name} összesítő:")
-            print_counts(law_stats, "    ") 
+            print_counts(law_stats, "    ")
 
         total = sum(total_stats.values())
         print(f"\nÖsszes összehasonlított sor: {total}")

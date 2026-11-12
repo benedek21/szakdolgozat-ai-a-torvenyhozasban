@@ -14,6 +14,11 @@ from main import session, VERSION_DATES, CURRENT_FILTER
 NODE_FILTER = CURRENT_FILTER.replace("CURRENT_DATE", "%(d)s::date")
 
 def build_graph(cursor, d, topics):
+    """A ``d`` napon hatályos szakaszok irányított hivatkozási gráfja.
+
+    Csomópont: ``(law_id, szakaszszám)``; él: belső és ÁFA–SZJA hivatkozás. Visszatérés: ``(G, counts)``, ahol a
+    ``counts`` a beolvasott, a kihagyott és a lógó (nem hatályos célú) élek száma.
+    """
     topic_to_law_id = {topic: law_id for law_id, topic in topics.items()}
     cursor.execute(f"""
         WITH {VERSION_DATES}
@@ -47,12 +52,17 @@ def build_graph(cursor, d, topics):
     return G, counts
 
 def print_graph(G, counts):
+    """Kiírja a gráf csomópont- és élszámát, valamint a kihagyott élek számát."""
     print(f"Csomópontok: {G.number_of_nodes()}")
     print(f"Élek: {G.number_of_edges()}")
     print(f"Beolvasott él-sorok: {counts['rows']} (ebből duplikált, összevont pár: {counts['rows'] - G.number_of_edges()})")
     print(f"Kihagyott élek: {counts['skipped'] + counts['dangling']} (ebből lógó, a cél nem hatályos: {counts['dangling']})")
 
 def compute_metrics(G):
+    """Csomópontonkénti metrikák: be- és kifok, PageRank, betweenness, gyenge komponens.
+
+    Visszatérés: ``(metrics, components)``; a komponensek méret szerint csökkenő, determinisztikus sorrendben.
+    """
     try:
         pagerank = nx.pagerank(G)
     except nx.PowerIterationFailedConvergence:
@@ -79,7 +89,9 @@ TOP_LISTS = [
 ]
 
 def report(topics, metrics, components):
+    """Kiírja a top-10 szakaszt PageRank, betweenness és befok szerint, valamint a komponensek összegzését."""
     def label(node):
+        """A csomópont olvasható neve: ``<törvény> <szakasz>``."""
         return f"{topics[node[0]]} {node[1]}"
 
     nodes = list(metrics.keys())
@@ -103,12 +115,14 @@ def report(topics, metrics, components):
     print(f"\nIzolált csomópontok: {len(isolated)} / {len(nodes)}")
 
 def summary_row(topics, d, G, counts, metrics, components):
+    """Egy pillanatkép egysoros összegzése a ``--all-versions`` táblázatához."""
     top = sorted(metrics, key=lambda n: (-metrics[n]["pagerank"], n))[:3]
     isolated = sum(1 for m in metrics.values() if m["in_degree"] == 0 and m["out_degree"] == 0)
     return (f"{d} | {G.number_of_nodes():5} | {G.number_of_edges():5} | {counts['skipped']:6} | {counts['dangling']:5} | "
             f"{len(components):5} | {isolated:5} | {nx.density(G):.5f} | " + ", ".join(f"{topics[n[0]]} {n[1]}" for n in top))
 
 def save_metrics(cursor, metrics, d):
+    """A metrikákat a ``graph_metrics`` táblába írja (upsert); visszatérés: a sorok száma."""
     rows = [(law_id, section_number, d, m["in_degree"], m["out_degree"], m["pagerank"], m["betweenness"],
              m["component_id"]) for (law_id, section_number), m in metrics.items()]
     cursor.executemany("""
@@ -126,6 +140,7 @@ def save_metrics(cursor, metrics, d):
     return len(rows)
 
 def run_graph_analysis(date=None, all_versions=False):
+    """Hálózatelemzés a mai vagy a megadott napra, illetve ``all_versions`` esetén minden verziódátumra."""
     with session() as (conn, cursor):
         cursor.execute("SELECT id, topic FROM laws;")
         topics = dict(cursor.fetchall())

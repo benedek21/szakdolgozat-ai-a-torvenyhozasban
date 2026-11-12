@@ -28,23 +28,28 @@ GENERIC_TITLES = {
 SCOPE_WORDS = {"törvény": "law", "rész": "part", "fejezet": "chapter", "cím": "title", "alcím": "title", "§": "section", "bekezdés": "paragraph",}
 
 def tokens(text):
+    """A szöveg szavai (betűsorozatai) a ``TOKEN_RE`` szerint."""
     return TOKEN_RE.findall(text or "")
 
 @lru_cache(maxsize=200_000)
 def stem(word):
+    """Egy szó kisbetűs szótöve (magyar Snowball-szótövező)."""
     return _STEMMER.stemWord(word.casefold())
 
 def term_stems(label):
+    """Egy kifejezés szavainak szótövei, sorrendben."""
     return tuple(stem(t) for t in tokens(label))
 
 def normalize_label(label):
+    """Címke egységesítése: a szóközök összevonva, a szélső írásjelek levágva."""
     return re.sub(r"\s+", " ", (label or "")).strip(" ,;:.-–")
 
 def concept_key(topic, label):
-    # a kulcs tő-alapú, így a "adóalanyok" és az "adóalany" egy csomópont
+    """Fogalom-csomópont kulcsa ``concept:<téma>:<szótövek>`` alakban; tő-alapú, így pl. „adóalanyok” és „adóalany” egy csomópont."""
     return f"concept:{topic}:{' '.join(term_stems(label))}"
 
 def section_sort_key(section_number):
+    """Rendezési kulcs a szakaszszámhoz (``188/A. §`` -> ``(188, 'A')``); szám nélkül a sor végére kerül."""
     m = re.match(r"\s*(\d+)(?:/([A-Z]+))?", section_number or "")
     if not m:
         return (10**6, section_number or "")
@@ -54,11 +59,21 @@ def section_sort_key(section_number):
 _SUSPENDED_RE = re.compile(r"-\s")       # "adó- és": a kötőjel után szóköz -> nem összetett szó
 
 class ConceptMatcher:
+    """Fogalmak felismerése szövegben, szótő-egyezéssel.
+
+    Többszavas fogalomnál minden szónak egyeznie kell, az utolsó szó toldalékos alakja is elfogadott
+    (legalább ``MIN_PREFIX`` hosszú tő, legfeljebb ``MAX_EXTRA`` többletkarakter). A hosszabb fogalom előnyt kap.
+    """
 
     MIN_PREFIX = 5
     MAX_EXTRA = 3
 
     def __init__(self, concepts, case_sensitive=()):
+        """Indexet épít a fogalmakból (``(kulcs, címke)`` párok) az első szótő eleje szerint.
+
+        ``case_sensitive``: a tulajdonnév-jellegű egyszavas fogalmak kulcsai (pl. „Közösség” = EU); ezek csak nagy
+        kezdőbetűvel illeszkednek.
+        """
         # case_sensitive: tulajdonnév-jellegű egyszavas fogalmak kulcsai ("Közösség" = EU),
         self._index = defaultdict(list)
         self._case_sensitive = set(case_sensitive)
@@ -74,14 +89,21 @@ class ConceptMatcher:
 
     @classmethod
     def _word_ok(cls, tok, term, last):
+        """Egy szövegbeli szótő illeszkedik-e a fogalom szótövére (az utolsó szónál toldalékkal is)."""
         if tok == term:
             return True
         return (last and len(term) >= cls.MIN_PREFIX and tok.startswith(term) and len(tok) - len(term) <= cls.MAX_EXTRA)
 
     def find(self, text, strict_case=True):
+        """A szövegben talált fogalmak előfordulásszáma: ``Counter({kulcs: db})``."""
         return Counter(key for _s, _e, key in self.find_spans(text, strict_case))
 
     def find_spans(self, text, strict_case=True):
+        """A szövegben talált fogalmak helye: ``(kezdet, vég, kulcs)`` hármasok.
+
+        ``strict_case``: a kis kezdőbetűs alak nem illeszkedik a tulajdonnév-jellegű fogalomra (kivéve az -i képzős
+        melléknevet). A „adó- és” típusú függő kötőjeles szó nem kezdet.
+        """
         text = text or ""
         ms = list(TOKEN_RE.finditer(text))
         raw = [m.group(0) for m in ms]
@@ -105,10 +127,15 @@ PROPER_MIN_COUNT = 5             # ... legalább ennyi előfordulásból
 _MID_SENTENCE_RE = re.compile(rf"[{LETTERS},]\s+$")
 
 def _i_adjective(word, term, label):
-    # a tulajdonnévből -i képzővel alkotott melléknevek kisbetűvel
+    """Igaz, ha a szó a tulajdonnévből -i képzővel alkotott, kisbetűs melléknév (pl. „közösségi”)."""
     return label.casefold() == term and word.casefold().startswith(term + "i")
 
 def proper_noun_concepts(concepts, texts):
+    """A tulajdonnév-jellegű egyszavas fogalmak: mondat belsejében többségében nagybetűsek.
+
+    Legalább ``PROPER_MIN_COUNT`` előfordulás és ``PROPER_MIN_SHARE`` nagybetűs arány kell.
+    Visszatérés: ``{kulcs: (nagybetűs, összes)}``.
+    """
     single = {}
     for key, label in concepts:
         st = term_stems(label)
@@ -137,10 +164,16 @@ _NUM_START_RE = re.compile(r"(?:(?<=[\s;.,])|^)(\d{1,3})(?:/([A-Z]))?\.")
 _NUM_TERM_RE = re.compile(rf"\s*(?:[a-z]\)\s*)?([{LETTERS}(](?:(?!\.\s*\d)[^:;§\n]){{0,110}}?):\s")
 
 def _plausible_term(term):
+    """Lehet-e a szöveg fogalom: 1–12 szó, nincs benne § és évszám."""
     words = term.split()
     return 1 <= len(words) <= 12 and "§" not in term and not re.search(r"\d{4}", term)
 
 def extract_numbered_definitions(text):
+    """A számozott értelmező rendelkezések („1. adóalany: …”) fogalmai.
+
+    A sorszámnak növekednie kell, és nem ugorhat ötnél többet. Visszatérés: ``number``, ``term``, ``definition``
+    és ``start`` kulcsú szótárak listája.
+    """
     accepted = []
     last = (0, "")
     for start in _NUM_START_RE.finditer(text):
@@ -165,6 +198,7 @@ def extract_numbered_definitions(text):
     return defs
 
 def is_definition_section(text):
+    """Igaz, ha a szakasz értelmező rendelkezés („alkalmazásában”, legalább 5 számozott fogalom)."""
     head = (text or "")[:300]
     return "alkalmazásában" in head and len(extract_numbered_definitions(text)) >= 5
 
@@ -174,9 +208,15 @@ _SINGLE_TERM_RE = re.compile(rf"^([{LETTERS}][^:;.()§]{{1,90}}?):\s")
 _PARA_RE = re.compile(r"\(\d+[a-z]?\)\s")
 
 def extract_scoped_definitions(text):
+    """A hatókörhöz kötött fogalom-meghatározások („E § alkalmazásában a) …”).
+
+    Visszatérés: ``scope``, ``term`` és ``definition`` kulcsú szótárak listája; a hatókör pl. ``section``,
+    ``paragraph`` vagy ``law``.
+    """
     out = []
 
     def emit(scope, term, body):
+        """Felvesz egy meghatározást, ha a fogalom nem „a továbbiakban”- vagy „következő”-típusú."""
         term = normalize_label(re.sub(r"\s+különösen$", "", term))
         low = term.casefold()
         if not (low.startswith("a továbbiakban") or "következő" in low or len(term) < 2):
@@ -208,6 +248,7 @@ def extract_scoped_definitions(text):
     return out
 
 def _next_para(text, start, limit=2000):
+    """A következő bekezdés kezdete ``start`` után, legfeljebb ``limit`` karakterre."""
     p = _PARA_RE.search(text, start)
     end = p.start() if p else len(text)
     return min(end, start + limit)
@@ -220,11 +261,13 @@ _EXTERNAL_RE = re.compile(r"(\btv\.|törvény|irányelv|rendelet|[Kk]ódex|\bvhr
 _ACT_ABBR_RE = re.compile(rf"^[A-ZÁÉÍÓÖŐÚÜŰ][{LETTERS}]{{1,14}}\.(?:\s[{LETTERS}]{{1,6}}\.)?$")
 
 def classify_abbreviation(term):
+    """Egy rövidítés típusa: ``external_act`` (jogszabály), különben ``concept``."""
     if _EXTERNAL_RE.search(term) or _ACT_ABBR_RE.match(term):
         return "external_act"
     return "concept"
 
 def extract_abbreviations(text):
+    """A „(a továbbiakban: …)” és „(e törvény alkalmazásában: …)” rövidítések: kifejezés és típus."""
     out = []
     for m in _ABBR_RE.finditer(text):
         whole = m.group(0)
@@ -240,6 +283,10 @@ def extract_abbreviations(text):
     return out
 
 def propagate_titles(sections):
+    """A szakaszcímek továbböröklése a fejezeten belül a cím nélküli szakaszokra.
+
+    Visszatérés: ``{szakasz: (cím, örökölt-e) | None}``; az általános és a csonkolt (kisbetűs) cím nem fogalom.
+    """
     out = {}
     current, current_chapter = None, object()
     for num, chapter, title in sorted(sections, key=lambda s: section_sort_key(s[0])):
@@ -265,6 +312,7 @@ _DURATION_KIND = {"nap": "days", "hónap": "months"}
 _AMOUNT_MULT = {"millió": 1_000_000, "ezer": 1000}
 
 def _sentence(text, start, end, limit=320):
+    """A ``start``–``end`` helyet tartalmazó mondat, legfeljebb ``limit`` karakter (hosszabbnál a hely körüli ablak)."""
     left = max(text.rfind(". ", 0, start), text.rfind("; ", 0, start))
     a = left + 2 if left >= 0 else 0
     right_c = [p for p in (text.find(". ", end), text.find("; ", end)) if p != -1]
@@ -282,6 +330,11 @@ def _sentence(text, start, end, limit=320):
     return ("…" if lo > a else "") + text[lo:hi].strip() + ("…" if hi < b else "")
 
 def extract_amounts(text):
+    """A számszerű tények: forintösszeg, százalék, időtartam (nap, hónap), a tartalmazó mondattal.
+
+    Visszatérés: ``kind``, ``value``, ``label`` és ``sentence`` kulcsú szótárak listája; a 100 Ft alatti összeg
+    és a 100% feletti érték kimarad.
+    """
     out = []
     for m in _AMOUNT_RE.finditer(text):
         whole = re.sub(r"[\s.]", "", m.group(1))
@@ -306,22 +359,27 @@ def extract_amounts(text):
 HUB_MAX_DF_RATIO = 0.10
 
 def is_hub(df, n_sections):
+    """Igaz, ha a fogalom a szakaszok több mint ``HUB_MAX_DF_RATIO`` hányadában szerepel (túl általános)."""
     return df > HUB_MAX_DF_RATIO * max(1, n_sections)
 
 def idf(df, n_docs):
+    """Simított inverz dokumentumgyakoriság: ``log((1 + n) / (1 + df)) + 1``."""
     return math.log((1 + n_docs) / (1 + df)) + 1.0
 
 def key_topic(key):
-    # "concept:AFA:…", "section:AFA:188. §", "law:AFA" -> "AFA"
+    """A csomópontkulcs törvénye: ``concept:AFA:…``, ``section:AFA:188. §``, ``law:AFA`` -> ``AFA``."""
     return key.split(":")[1]
 
 def is_law_wide(props):
+    """Igaz, ha a fogalom hatóköre szélesebb egy szakasznál vagy bekezdésnél."""
     return any(s not in ("section", "paragraph") for s in props.get("scopes", []))
 
 def law_wide_concepts(nodes, topic):
+    """Egy törvény teljes törvényre érvényes fogalmai: ``(kulcs, címke)`` párok."""
     return [(k, n["label"]) for k, n in nodes.items() if n["type"] == "concept" and k.startswith(f"concept:{topic}:") and is_law_wide(n["props"])]
 
 def matcher_from_nodes(items, nodes):
+    """``ConceptMatcher`` a megadott fogalmakra, a csomópontok ``case_sensitive`` jelölésével."""
     return ConceptMatcher(items, {k for k, _ in items if nodes[k]["props"].get("case_sensitive")})
 
 
@@ -340,7 +398,7 @@ _CITE_TAIL = re.compile(
     rf"\s*(?:(?P<subs>[a-z]{{2}}\)(?:{_CITE_SEP}[a-z]{{2}}\))*)\s*alpont\w*)?")
 
 def _cite_items(group, pattern):
-    # "(1) és (3)" -> ["1", "3"]; "a)–c)" -> ["a", "b", "c"] 
+    """Egy hivatkozáscsoport elemei, a tartományt kibontva: ``(1) és (3)`` -> ``1, 3``; ``a)–c)`` -> ``a, b, c``."""
     items = re.findall(pattern, group or "")
     out = []
     for i, it in enumerate(items):
@@ -350,7 +408,10 @@ def _cite_items(group, pattern):
     return out
 
 def citation_targets(text, dst_section_number, src_topic, dst_topic):
-    # A célszakasz hivatkozott egységei a forrásszakasz szövegében, előfordulási sorrendben, ismétlés nélkül
+    """A célszakasz hivatkozott egységei a forrásszakasz szövegében, előfordulási sorrendben, ismétlés nélkül.
+
+    Visszatérés: pl. ``["(2)", "(3) a)"]``; külső jogszabályra és más törvényre mutató említés nem számít.
+    """
     m = _CITE_FOOTNOTE_BLOCK.search(text or "")
     text = _CITE_FOOTNOTE_PAREN.sub(r"\1", (text or "")[:m.start()] if m else (text or ""))
     num = dst_section_number.replace(". §", "").strip()

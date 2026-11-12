@@ -1,7 +1,7 @@
 # futtatás
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase generate
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase score
-#  docker compose run --rm embedder python /app/evaluate_batch.py --phase grounding     
+#  docker compose run --rm embedder python /app/evaluate_batch.py --phase grounding
 #  docker compose run --rm embedder python /app/evaluate_batch.py --phase report
 
 import os
@@ -25,8 +25,8 @@ from paired_stats import fmt, record_label
 GENERATOR_MODEL = rag.LLM_MODEL
 JUDGE_MODEL = validator.LLM_MODEL
 SEARCH_MODES = ("rerank", "graphrag", "kg")
-CONTROL_MODES = ("rerank_budget", "rerank_matched")  
-GRAPH_MODES = ("graphrag", "kg")   
+CONTROL_MODES = ("rerank_budget", "rerank_matched")
+GRAPH_MODES = ("graphrag", "kg")
 REPEATS = 2
 KG_VARIANTS = tuple(kg_search.KG_VARIANT_TYPES)
 MATCH_REFS = {"kg": ("kg", "full"), "graphrag": ("graphrag", None)}
@@ -36,6 +36,7 @@ QUESTION_SET = "vegleges"   # --question-set: vegleges / felsorolo / fuggetlen /
 QUESTION_IDS = None         # --questions: részmérés, csak ezek a kérdésazonosítók
 
 def set_out_dir(path):
+    """Beállítja a kimeneti könyvtárat és benne a mérési fájlok (generálás, pontok, riport, retrieval) útvonalát."""
     global OUT_DIR, GEN_FILE, SCORE_JSON, SCORE_CSV, REPORT_JSON, RETRIEVE_FILE, RETRIEVE_REPORT_JSON
     OUT_DIR = path
     GEN_FILE, SCORE_JSON, SCORE_CSV, REPORT_JSON, RETRIEVE_FILE, RETRIEVE_REPORT_JSON = (
@@ -45,23 +46,32 @@ def set_out_dir(path):
 set_out_dir("/app/eval_out")
 
 def runs(modes, variants, match_to=("kg",)):
-    # (mód, változat) párok: a kg mód minden változattal, a rerank_matched minden referenciával, a többi egyszer, változat nélkül 
-    def vs(m):
-        return variants if m == "kg" else match_to if m == "rerank_matched" else (None,)
+    """A futtatandó ``(mód, változat)`` párok.
+
+    A ``kg`` mód minden változattal, a ``rerank_matched`` minden referenciával, a többi egyszer, változat nélkül
+    fut; a ``rerank_matched`` a végére kerül, mert a referenciák kontextushosszát használja.
+    """
+    per_mode = {"kg": variants, "rerank_matched": match_to}
     order = [m for m in modes if m != "rerank_matched"] + [m for m in modes if m == "rerank_matched"]
-    return [(m, v) for m in order for v in vs(m)]
+    return [(m, v) for m in order for v in per_mode.get(m, (None,))]
 
 def search_mode_of(mode):
-    # a rerank_matched ugyanaz a keresés, mint a rerank_budget, csak kérdésenként illesztett kerettel
+    """A ``rag.retrieve`` keresési módja: a ``rerank_matched`` ugyanaz, mint a ``rerank_budget``, csak kérdésenként illesztett kerettel."""
     return "rerank_budget" if mode == "rerank_matched" else mode
 
 def context_digest(ctx):
+    """A kontextus hossza és SHA-1 ujjlenyomata (a determinizmus-ellenőrzéshez)."""
     return len(ctx), hashlib.sha1(ctx.encode("utf-8")).hexdigest()
 
 def budget_lookup(records):
+    """A rekordok kontextushossza ``(címke, ismétlés, kérdés)`` kulccsal (a ``rerank_matched`` keretéhez)."""
     return {(record_label(r), r["repeat"], r["question_id"]): r["context_chars"] for r in records if r.get("context_chars") is not None}
 
 def char_budget(mode, variant, repeat, qid, lookup):
+    """A futás karakterkerete: ``rerank_budget``-nél a teljes keret, ``rerank_matched``-nél a referencia kontextushossza.
+
+    Más módnál ``None``. Ha a referencia hiányzik, hibával kilép.
+    """
     if mode == "rerank_budget":
         return rag.CONTEXT_CHAR_BUDGET
     if mode != "rerank_matched":
@@ -69,22 +79,26 @@ def char_budget(mode, variant, repeat, qid, lookup):
     ref = label(*MATCH_REFS[variant])
     budget = lookup.get((ref, repeat, qid), lookup.get((ref, 1, qid)))
     if budget is None:
-        print(f"Hiba: a {label(mode, variant)} kerete hiányzik ({ref}, {qid}); a referencia-mód fusson előbb, " f"vagy add meg a --budget-from fájlt.")
+        print(f"Hiba: a {label(mode, variant)} kerete hiányzik ({ref}, {qid}); a referencia-mód fusson előbb, vagy add meg a --budget-from fájlt.")
         sys.exit(1)
     return budget
 
 def marker(r):
+    """A rekord egyedi kulcsa: ``(mód, változat, ismétlés, kérdés)``."""
     return (r["mode"], r.get("variant"), r["repeat"], r["question_id"])
 
 def label(mode, variant):
+    """A futás címkéje: ``mód`` vagy ``mód/változat``."""
     return mode if variant is None else f"{mode}/{variant}"
 
 def banner(title):
+    """Kiír egy kiemelt címsort."""
     print("=" * 72)
     print(title)
     print("=" * 72)
 
 def read_json(path):
+    """Beolvas egy JSON-fájlt; ha nincs meg, hibával kilép."""
     if not os.path.exists(path):
         print(f"Hiba: nincs {path}")
         sys.exit(1)
@@ -92,7 +106,9 @@ def read_json(path):
         return json.load(fh)
 
 def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions):
+    """A mérés metája: korpusz, kérdéskészlet, módok és változatok, reranker- és seed-beállítás, keretek."""
     def used(mode):
+        """Egy mód változatai a mostani futásban és a már meglévő rekordokban együtt."""
         return ({v for m, v in pairs if m == mode} | {r.get("variant") for r in records if r["mode"] == mode})
     return {
         "corpus": corpus,
@@ -111,6 +127,7 @@ def base_meta(corpus, questions_meta, modes, pairs, records, repeats, questions)
     }
 
 def sanity_check():
+    """Ellenőrzi, hogy van-e szakasz és vektorizált chunk; visszatérés: a darabszámok, üres korpusznál kilép."""
     import psycopg2
 
     conn = psycopg2.connect(rag.DB_URL)
@@ -128,18 +145,26 @@ def sanity_check():
     return {"sections": sections, "chunks_embedded": chunks}
 
 def load_records(path, phase):
+    """A korábbi futás rekordjai a folytatáshoz: ``(kész kulcsok, rekordok)``; ha nincs fájl, üres."""
     if not os.path.exists(path):
         return set(), []
     records = read_json(path).get("records", [])
-    print(f"Foltytatás: {len(records)} kész rekord a {phase} fázisból.")
+    print(f"Folytatás: {len(records)} kész rekord a {phase} fázisból.")
     return {marker(r) for r in records}, records
 
 def save_records(path, meta, records):
+    """Kiírja a metát és a rekordokat a megadott JSON-fájlba."""
     os.makedirs(OUT_DIR, exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"meta": meta, "records": records}, fh, ensure_ascii=False, indent=2)
 
 def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",), budget_from=None):
+    """Az 1. kör: a kérdések lefuttatása minden kért módban és ismétlésben.
+
+    ``generate=True``: visszakeresés és generálás (``generations.json``); ``False``: csak visszakeresés, LLM nélkül
+    (``retrieval.json``). A már kész rekordokat kihagyja; ha a meglévő rekordok más rerankerrel, seed-lépéssel vagy
+    kérdéskészlettel készültek, kilép.
+    """
     banner("1. kör — Generálás és retrieval-metrikák" if generate else "Csak retrieval (LLM nélkül)")
     corpus = sanity_check()
     questions_meta, questions = rm.load_questions(question_set=QUESTION_SET)
@@ -150,7 +175,7 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
 
     path = GEN_FILE if generate else RETRIEVE_FILE
     done, records = load_records(path, "generate" if generate else "retrieve")
-    # más rerankerrel, seed-lépéssel vagy kérdéskészlettel készült rekordok mellé 
+    # más rerankerrel, seed-lépéssel vagy kérdéskészlettel készült rekordok mellé nem folytatunk
     if records:
         old = read_json(path).get("meta", {})
         for key, now in (("rerank_model", rag.RERANK_MODEL), ("rerank_max_length", rag.RERANK_MAX_LENGTH),
@@ -222,6 +247,7 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
     print(f"\nMentve: {path} ({len(records)} rekord)")
 
 def run_scoring():
+    """A 2. kör: a két LLM-bírós pont (context és answer relevance) a generált válaszokra, folytatható."""
     banner(f"2. kör — Pontozás ({JUDGE_MODEL})")
     gen_data = read_json(GEN_FILE)
     gen_records = gen_data["records"]
@@ -258,6 +284,7 @@ def run_scoring():
     print(f"Mentve: {SCORE_CSV}")
 
 def write_scores_csv(scored):
+    """A pontokat pontosvesszős CSV-be írja (a sikertelen metrikák ``Hiba`` értékkel)."""
     with open(SCORE_CSV, "w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(["mode", "variant", "repeat", "question_id", "type", "question", "context_relevance", "groundedness", "answer_relevance", "failed_metrics"])
@@ -269,6 +296,7 @@ def write_scores_csv(scored):
             ])
 
 def run_grounding():
+    """A 3. kör: groundedness NLI-vel, a GPU-n (előtte kiüríti az Ollamát)."""
     device = validator.nli_device()
     banner(f"3. kör — Groundedness ({validator.GROUNDEDNESS_METHOD}, {device})")
     gen = {marker(r): r for r in read_json(GEN_FILE)["records"]}
@@ -281,13 +309,14 @@ def run_grounding():
             t0 = time.time()
             p["groundedness"] = g = validator.score_groundedness_nli(r["context"], r["answer"])
             p["failed_metrics"] = [k for k in TRIAD_KEYS if p.get(k) is None]
-            print(f"  [{i}/{len(scored)}] {record_label(p)} | {p['question_id']} | " f"{'Hiba' if g is None else f'{g:.2f}'} ({time.time() - t0:.1f} s)")
+            print(f"  [{i}/{len(scored)}] {record_label(p)} | {p['question_id']} | {'Hiba' if g is None else f'{g:.2f}'} ({time.time() - t0:.1f} s)")
     save_records(SCORE_JSON, meta, scored)
     write_scores_csv(scored)
     print(f"\nMentve: {SCORE_JSON}")
     print(f"Mentve: {SCORE_CSV}")
 
 def check_determinism(gen_records):
+    """Összeveti az ismétléseket (találati sor, kontextus, metrikák); visszatérés: ``(összevetések, eltérések)``."""
     by_marker = {}
     for r in gen_records:
         by_marker.setdefault((record_label(r), r["question_id"]), {})[r["repeat"]] = r
@@ -309,6 +338,7 @@ def check_determinism(gen_records):
     return compared, mismatches
 
 def print_table(title, header, rows):
+    """Kiír egy egyszerű szöveges táblázatot."""
     print(f"\n--- {title} ---")
     print(header)
     print("-" * len(header))
@@ -316,6 +346,10 @@ def print_table(title, header, rows):
         print(row)
 
 def run_report(source=None, report_path=None, with_triad=True):
+    """Összesítő riport: retrieval-metrikák, helyesség, triád, determinizmus és páros statisztika.
+
+    ``source``: a generálási vagy a retrieval-rekordok fájlja; ``with_triad=False`` a csak visszakereséses körhöz.
+    """
     gen_data = read_json(source or GEN_FILE)
     report_path = report_path or REPORT_JSON
     gen_records = gen_data["records"]
@@ -339,7 +373,7 @@ def run_report(source=None, report_path=None, with_triad=True):
     if graph_records and sum(r["retrieval"]["graph"]["graph_pulled_count"] for r in graph_records) == 0:
         print(" Gráf: a gráf nem hozott releváns forrást.")
 
-    # helyesség: csak a várt mintával bíró kérdéseken 
+    # helyesség: csak a várt mintával bíró kérdéseken
     for r in gen_records:
         if r.get("expected_patterns") and "answer" in r:
             r["correct"] = rm.answer_correct(r["answer"], r["expected_patterns"])
@@ -371,7 +405,7 @@ def run_report(source=None, report_path=None, with_triad=True):
 
     print()
     banner("A/B eredménytábla típus szerint bontva")
-    header = (f"{'mód':<22}{'n':<5}{'R@3':<8}{'R@5':<8}{'R@10':<8}" f"{'P@5':<8}{'MRR':<8}{'nDCG@5':<9}{'GraphUtil':<11}" f"{'ctx':<8}{'grnd':<8}{'ans':<8}")
+    header = (f"{'mód':<22}{'n':<5}{'R@3':<8}{'R@5':<8}{'R@10':<8}{'P@5':<8}{'MRR':<8}{'nDCG@5':<9}{'GraphUtil':<11}{'ctx':<8}{'grnd':<8}{'ans':<8}")
     for qtype in types + ["ÖSSZES"]:
         rows = []
         for mode in modes:
@@ -391,7 +425,7 @@ def run_report(source=None, report_path=None, with_triad=True):
 
     print()
     banner("Kontextus: a generátornak átadott teljes szöveg (rag.build_context)")
-    header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}" f"{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
+    header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
     for qtype in types + ["ÖSSZES"]:
         rows = []
         for mode in modes:

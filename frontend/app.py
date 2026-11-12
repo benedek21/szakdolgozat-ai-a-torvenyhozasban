@@ -353,6 +353,7 @@ TRIAD_METRICS = [
 
 
 def _source_text(chunk_text: str, limit: int = 400) -> str:
+    """A chunk szövege a fejlécsor nélkül, legfeljebb ``limit`` karakterre vágva."""
     lines = [ln.strip() for ln in chunk_text.splitlines() if ln.strip()]
     header = lines[0] if lines and " | " in lines[0] else None
     text = " ".join(ln for ln in lines if ln != header)
@@ -360,6 +361,7 @@ def _source_text(chunk_text: str, limit: int = 400) -> str:
 
 
 def render_source_card(src: dict, show_text: bool = False):
+    """Egy forrás kártyája: törvény, szakasz, hatály, pont (vagy „gráf” jelölés), kérésre a szöveggel."""
     esc = html.escape
     if src.get("similarity") is None:
         score_html = '<span class="source-score source-graph" title="A tudás-/hivatkozási gráfból behúzott szakasz">gráf</span>'
@@ -382,13 +384,16 @@ LAW_LABEL = {"AFA": "ÁFA", "SZJA": "SZJA"}
 
 
 def _dot(s: str) -> str:
+    """Idézőjeles, escape-elt Graphviz-azonosító."""
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 def shown_edges(g: dict) -> list:
+    """A megjelenített élek: a ``MENTIONS`` kimarad, ha ugyanazt a párt ``ABOUT`` él is köti."""
     about = {(e["src"], e["dst"]) for e in g["edges"] if e["type"] == "ABOUT"}
     return [e for e in g["edges"] if not (e["type"] == "MENTIONS" and (e["src"], e["dst"]) in about)]
 
 def subgraph_dot(g: dict) -> str:
+    """A válasz részgráfja Graphviz DOT-szövegként (szerep szerinti színekkel, éltípus szerinti vonallal)."""
     out = ['digraph G {', 'rankdir=LR; bgcolor="transparent"; nodesep=0.25; ranksep=0.6;',
            'node [style="filled,rounded" fontname="Helvetica" fontsize=10 fontcolor="#e5e5e5" penwidth=1.2];',
            'edge [fontname="Helvetica" fontsize=8 fontcolor="#737373" color="#525252" arrowsize=0.6];']
@@ -410,6 +415,7 @@ def subgraph_dot(g: dict) -> str:
 
 
 def render_subgraph(g: dict):
+    """A válasz részgráfja egy lenyitható blokkban, jelmagyarázattal; él nélkül nem jelenik meg."""
     if not g or not g.get("nodes") or not g.get("edges"):
         return
     with st.expander(f"Részgráf ({len(g['nodes'])} csomópont, {len(shown_edges(g))} él)", expanded=False):
@@ -419,11 +425,13 @@ def render_subgraph(g: dict):
 
 
 def render_triad(triad: dict):
+    """A RAG-triád három pontja metrikakártyákként."""
     for col, (key, title, help_text) in zip(st.columns(3), TRIAD_METRICS):
         col.metric(title, "n.a." if triad[key] is None else f"{triad[key]:.2f}", help=help_text)
 
 
 def render_stats(stats: dict):
+    """A keresés statisztikája: mód, idők, chunkok, és gráfos módban a gráf adatai."""
     st.caption(
         f"{stats['search_mode'].upper()} · "
         f"keresés {stats['search_time']:.0f}ms · "
@@ -457,7 +465,7 @@ def render_stats(stats: dict):
 
 
 def render_extras(msg: dict):
-    # a válasz alatti blokkok: források, triád, statisztika (élő válasznál és az előzményeknél ugyanaz)
+    """A válasz alatti blokkok: források, részgráf, triád, statisztika (élő válasznál és az előzményeknél ugyanaz)."""
     if msg.get("sources"):
         with st.expander("Hivatkozott jogszabályok", expanded=False):
             for src in msg["sources"]:
@@ -501,6 +509,10 @@ if not st.session_state.messages:
 
 
 def generate_response(prompt: str) -> dict:
+    """Lefuttatja a kérdést az oldalsáv beállításaival, és streamelve kiírja a választ.
+
+    Visszatérés: az előzményekbe mentett üzenet (válasz, források, triád, statisztika).
+    """
     stream = ask_structured_stream(
         query=prompt,
         target_date=search_date if historical_search else None,
@@ -521,6 +533,7 @@ def generate_response(prompt: str) -> dict:
     captured = {}
 
     def token_stream():
+        """A válasz szövegdarabjai a ``st.write_stream``-nek; a záró eseményt elmenti."""
         for item in stream:
             if item["type"] == "token":
                 yield item["text"]

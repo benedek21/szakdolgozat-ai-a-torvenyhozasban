@@ -1,4 +1,4 @@
-# A tudásgráf hálózatelemzése - fok, PageRank, betweenness, komponensek, és összevetés a tisztán hivatkozási gráffal 
+# A tudásgráf hálózatelemzése - fok, PageRank, betweenness, komponensek, és összevetés a tisztán hivatkozási gráffal
 
 import os
 import sys
@@ -18,18 +18,20 @@ from kg import search as kg_search
 
 DB_URL = os.getenv("DATABASE_URL")
 ANALYSIS_EDGE_TYPES = {"MENTIONS", "ABOUT", "DEFINES", "DEFINED_USING", "SAME_TERM", "CITES", "REFERS_TO"}
-ANALYSIS_NODE_TYPES = {"section", "concept", "external_act"}  
+ANALYSIS_NODE_TYPES = {"section", "concept", "external_act"}
 CONCEPT_GRAPH_EDGE_TYPES = {"DEFINED_USING", "SAME_TERM"} | kg_search.CONCEPT_EDGE_TYPES
 TOP_N = 15
 LEIDEN_SEED = 42
 
 
 def to_digraph(idx, edge_types=None):
+    """Irányított, súlyozott NetworkX-gráf a tudásgráf elemzett csomópontjaiból és a megadott éltípusokból."""
     g = nx.DiGraph()
     for k, n in idx.nodes.items():
         if n["type"] in ANALYSIS_NODE_TYPES:
             g.add_node(k, type=n["type"], label=n["label"])
     def add(a, b, etype):
+        """Élt ad a gráfhoz; ismételt élnél a súly nő."""
         if g.has_edge(a, b):
             g[a][b]["weight"] += 1.0
         else:
@@ -45,6 +47,10 @@ def to_digraph(idx, edge_types=None):
     return g
 
 def concept_graph(idx, drop_hubs=False):
+    """Irány nélküli fogalomgráf a fogalom–fogalom élekből.
+
+    ``drop_hubs``: a túl általános (hub) fogalmak kimaradnak. Visszatérés: ``(gráf, éltípusok száma, hubok)``.
+    """
     g = nx.Graph()
     hubs = sorted(k for k, n in idx.nodes.items() if n["type"] == "concept" and idx._too_generic(k))
     skip = set(hubs) if drop_hubs else set()
@@ -60,6 +66,7 @@ def concept_graph(idx, drop_hubs=False):
     return g, types, hubs if drop_hubs else []
 
 def concept_report(idx, drop_hubs=False):
+    """A fogalomgráf riportja: fokszám-eloszlás, komponensek, PageRank és betweenness szerinti top-fogalmak."""
     g, types, hubs = concept_graph(idx, drop_hubs)
     label = lambda n: idx.nodes[n]["label"]
     deg = sorted(d for _n, d in g.degree() if d)
@@ -79,7 +86,7 @@ def concept_report(idx, drop_hubs=False):
     }
 
 def section_components(idx, via):
-    # a szakaszok összefüggősége: csak hivatkozással, hivatkozás + közös fogalom 
+    """A szakaszok összefüggősége csak hivatkozással (``via='cites'``), vagy hivatkozással és közös fogalommal."""
     g = nx.Graph()
     sections = [k for k, n in idx.nodes.items() if n["type"] == "section"]
     g.add_nodes_from(sections)
@@ -98,6 +105,7 @@ def section_components(idx, via):
     return {"components": len(comps), "isolated_sections": isolated, "largest": max(len(c) for c in comps), "components_spanning_both_laws": cross}
 
 def community_graph(idx):
+    """A Leiden-közösségkereséshez használt irány nélküli, súlyozott gráf (szerkezeti élek és hubok nélkül)."""
     keep = lambda k: idx.nodes[k]["type"] in ANALYSIS_NODE_TYPES and not (idx.nodes[k]["type"] == "concept" and idx._too_generic(k))
     g = nx.Graph()
     g.add_nodes_from(sorted(k for k in idx.nodes if keep(k)))
@@ -112,7 +120,10 @@ def community_graph(idx):
     return g
 
 def leiden(g, initial=None):
-    # node_key -> közösség
+    """Leiden-közösségek (modularitás), determinisztikus csomópont- és élsorrenddel.
+
+    ``initial``: kezdő tagság (warm start). Visszatérés: ``({csomópontkulcs: közösség}, modularitás)``.
+    """
     nodes = sorted(g.nodes)
     pos = {n: i for i, n in enumerate(nodes)}
     edges = sorted((min(pos[a], pos[b]), max(pos[a], pos[b]), d["weight"]) for a, b, d in g.edges(data=True))
@@ -129,7 +140,7 @@ def leiden(g, initial=None):
     return {n: part.membership[i] for i, n in enumerate(nodes)}, part.modularity
 
 def _compare(m1, m2, keys):
-    # NMI és korrigált Rand a közös csúcsokon
+    """Két közösségfelosztás összevetése a közös csúcsokon: NMI és korrigált Rand-index; két csúcs alatt ``None``."""
     keys = sorted(keys)
     if len(keys) < 2:
         return None
@@ -138,10 +149,11 @@ def _compare(m1, m2, keys):
     return {"n": len(keys), "nmi": round(ig.compare_communities(a, b, method="nmi"), 4), "ari": round(ig.compare_communities(a, b, method="adjusted_rand"), 4)}
 
 def chapter_of(idx):
-    # szakasz -> közvetlen szülő a PART_OF él szerint
+    """Szakasz -> közvetlen szülő (fejezet vagy törvény) a ``PART_OF`` él szerint."""
     return {k: next((e["dst"] for e in idx.out[k] if e["type"] == "PART_OF"), lx.key_topic(k)) for k, n in idx.nodes.items() if n["type"] == "section"}
 
 def community_report(idx, g, membership, modularity):
+    """A közösségek riportja: méretek, a legerősebb tagok, összevetés a fejezetbeosztással."""
     linked = {n for n in g.nodes if g.degree(n)}
     comms = {}
     for n in sorted(linked):
@@ -161,12 +173,14 @@ def community_report(idx, g, membership, modularity):
             "vs_chapters": _compare(membership, chap, linked & set(chap)), "top": top}
 
 def run_leiden(idx):
+    """Leiden a futás közösségi gráfján; ellenőrzi, hogy kétszer futtatva azonos-e."""
     g = community_graph(idx)
     membership, q = leiden(g)
     assert leiden(g)[0] == membership, "a Leiden nem determinisztikus"
     return membership, community_report(idx, g, membership, q)
 
 def history(cur):
+    """Leiden minden kész futáson az előző tagsággal indítva (warm start), és a szomszédos futások összevetése."""
     cur.execute("SELECT id, snapshot_date FROM kg_runs WHERE status = 'ready' ORDER BY snapshot_date, id;")
     runs = cur.fetchall()
     graphs, union = [], nx.Graph()
@@ -195,6 +209,10 @@ def history(cur):
     return {"runs": len(runs), "union_nodes": union.number_of_nodes(), "union_edges": union.number_of_edges(), "snapshots": rows}
 
 def analyse(idx):
+    """Egy futás hálózati metrikái: PageRank, betweenness, komponensek és Leiden-közösségek.
+
+    Visszatérés: ``(csomópontonkénti metrikák, riport)``.
+    """
     g = to_digraph(idx, ANALYSIS_EDGE_TYPES)
     pr = nx.pagerank(g, alpha=0.85, weight="weight")
     ug = g.to_undirected()
@@ -227,6 +245,7 @@ def analyse(idx):
     return metrics, report
 
 def main():
+    """Parancssor: egy futás (alapból a legutóbbi kész) metrikái a ``kg_node_metrics`` táblába, vagy ``--history``."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-id", type=int, default=None)
     ap.add_argument("--history", action="store_true", help="Leiden minden kész futáson (warm start), csak olvas")

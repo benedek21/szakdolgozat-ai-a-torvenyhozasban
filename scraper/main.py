@@ -17,14 +17,17 @@ VERSION_DATES = """version_dates AS (
     FROM law_versions
 )"""
 
-# a ma hatályos, feldolgozott verziók szűrője 
+# a ma hatályos, feldolgozott verziók szűrője
 CURRENT_FILTER = """lv.processing_status IN ('extracted', 'processed')
   AND lv.valid_from <= CURRENT_DATE
   AND (vd.valid_to IS NULL OR vd.valid_to >= CURRENT_DATE)"""
 
 @contextmanager
 def session():
-    # a többi scraper-lépés kapcsolata: (conn, cursor); hibánál kiírja és visszagörget, a végén lezár
+    """Adatbázis-kapcsolat a scraper-lépéseknek, ``with session() as (conn, cursor)`` alakban.
+
+    Hibánál kiírja a kivételt és visszagörget (a kivételt elnyeli), a végén lezárja a kapcsolatot.
+    """
     conn = None
     try:
         conn = psycopg2.connect(DB_URL)
@@ -42,6 +45,7 @@ def session():
 LAW_TYPES = {"afa": {"id": "2007_CXXVII_tv", "name": "ÁFA törvény", "topic": "AFA"}, "szja": {"id": "1995_CXVII_tv", "name": "SZJA törvény", "topic": "SZJA"}}
 
 def get_connection():
+    """Kapcsolódik az adatbázishoz; legfeljebb 5 próba, 10 másodperc szünettel, utána kivételt dob."""
     for _ in range(5):
         try:
             return psycopg2.connect(DB_URL)
@@ -51,6 +55,11 @@ def get_connection():
     raise Exception("Nem sikerült csatlakozni az adatbázishoz.")
 
 def init_inventory():
+    """Regisztrálja a ``data/`` mappák PDF-jeit a ``laws`` és ``law_versions`` táblákba.
+
+    A verzió hatálykezdete a fájlnév elejéről jön (``YYYY-MM-DD_*.pdf``). A végén összeveti a lemezt és az
+    adatbázist, és kiírja az eltéréseket (rossz fájlnév, hiányzó fájl, nem regisztrált fájl).
+    """
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -106,7 +115,7 @@ def init_inventory():
         in_db = {r[0] for r in cursor.fetchall()}
         on_disk = {f"{folder}/{f}" for f in files}
 
-        print(f"\n{info['topic']}: {len(files)} PDF a lemezen | " f"{len(in_db)} verzió a DB-ben " f"(most beszúrva: {inserted}, már létezett: {already})")
+        print(f"\n{info['topic']}: {len(files)} PDF a lemezen | {len(in_db)} verzió a DB-ben (most beszúrva: {inserted}, már létezett: {already})")
 
         for p in sorted(in_db - on_disk):
             print(f"  Figyelem: a DB-ben szerepel, de a fájl nincs meg: {p}")

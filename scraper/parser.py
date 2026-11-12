@@ -8,7 +8,7 @@ import fitz  # PyMuPDF
 from main import session
 
 BODY_MIN_SIZE = 10.0 # szövegtörzs
-FLAG_SUPERSCRIPT = 1 # span 
+FLAG_SUPERSCRIPT = 1     # a PyMuPDF span „flags” mezőjében a felső index bitje
 
 FONT_BOLD = "TimesNewRomanPS-BoldMT"
 FONT_ITALIC = "TimesNewRomanPS-ItalicMT"
@@ -35,14 +35,13 @@ SUBCHAPTER_RE = re.compile(r'^(\d+[a-z]?)\.\s*alfejezet$')
 NEW_FORMAT_MARKER = "Lekérdezés ideje:"
 
 def is_centered(spans, page_width, tolerance=25.0):
-    # a címek középre igazítottak,
-    # a törzsszöveg balra zárt
+    """Igaz, ha a sor középre igazított (a címek ilyenek, a törzsszöveg balra zárt)."""
     x0 = min(s["bbox"][0] for s in spans)
     x1 = max(s["bbox"][2] for s in spans)
     return abs(((x0 + x1) / 2) - page_width / 2) < tolerance
 
 def iter_page_lines(page):
-    # az oldal sorait sorrendben adja vissza.
+    """Az oldal nem üres sorai olvasási sorrendben: ``(y, x, spans)`` hármasok."""
     lines = []
     for block in page.get_text("dict").get("blocks", []):
         for line in block.get("lines", []):
@@ -56,8 +55,10 @@ def iter_page_lines(page):
     return lines
 
 def classify_line(spans, page_width):
-    # egy sor típusát a tipográfiája alapján állapítja meg.
-    # visszatérés: (típus, szöveg)
+    """Egy sor típusát a tipográfiája alapján állapítja meg.
+
+    Visszatérés: ``(típus, szöveg)``; a lábjegyzetet és az üres sort ``("skip", "")`` jelzi.
+    """
 
     visible = [s for s in spans if not (s.get("flags", 0) & FLAG_SUPERSCRIPT)]
     if not visible:
@@ -94,7 +95,7 @@ def classify_line(spans, page_width):
     if font == FONT_BOLD and is_centered(visible, page_width):
         return ("section_title", text)
 
-    # 5b) alfejezet-cím: a § jelöléssel 
+    # 5b) alfejezet-cím: a § jelöléssel
     if SUBCHAPTER_RE.match(text):
         return ("skip", "")
 
@@ -113,7 +114,7 @@ def classify_line(spans, page_width):
     return ("body", text)
 
 def normalize_text(text):
-    # egységesíti a szóközöket és a § írásmódját
+    """Egységesíti a szóközöket és a § írásmódját (pl. ``14 §`` -> ``14. §``)."""
     if not text:
         return ""
     text = re.sub(r'[\u00a0\u2000-\u200a\u202f\u205f\u3000]', ' ', text)
@@ -126,8 +127,10 @@ HYPHEN_WORD_RE = re.compile(r'\w+-\w+')
 HANGING_HYPHEN_RE = re.compile(r'(?:és|vagy|illetve|valamint|illetőleg)\b')
 
 def join_lines(lines, hyphenated=frozenset()):
-    # a szakasz sorait egybefüggő szöveggé fűzi
-    # hyphenated: a dokumentumban sor közben is kötőjellel írt szavak
+    """A szakasz sorait egybefüggő szöveggé fűzi, a sorvégi elválasztásokat feloldva.
+
+    ``hyphenated``: a dokumentumban sor közben is kötőjellel írt szavak; ezeknél a kötőjel megmarad.
+    """
     out = ""
     for ln in lines:
         ln = ln.strip()
@@ -147,7 +150,10 @@ def join_lines(lines, hyphenated=frozenset()):
     return normalize_text(out)
 
 def extract_sections(pdf_path):
-    # egy PDF-ből kinyeri a szakaszokat a hierarchia-metaadatokkal.
+    """Egy PDF-ből kinyeri a szakaszokat a hierarchia-metaadatokkal (rész, fejezet, cím).
+
+    Nem megfelelő formátumú PDF-nél ``ValueError``-t dob.
+    """
     doc = fitz.open(pdf_path)
 
     # formátum-ellenőrzés
@@ -250,18 +256,22 @@ def extract_sections(pdf_path):
     return [s for s in sections if len(s["content"]) > 10]
 
 def generate_hash(law_id, section_num, text):
+    """A szakasz tartalmának MD5-ujjlenyomata (törvény, szakaszszám és kisbetűs szöveg alapján)."""
     clean_text = f"{law_id}|{section_num}|{text.lower().strip()}"
     return hashlib.md5(clean_text.encode('utf-8')).hexdigest()
 
 def process_pdfs(only_pending=True):
-    # feldolgozza a law_versions PDF-jeit
+    """Feldolgozza a ``law_versions`` PDF-jeit, és a szakaszokat a ``law_sections`` táblába írja.
+
+    ``only_pending=True``: csak a még fel nem dolgozott (``pending``) verziók; a hibás fájlokat a végén felsorolja.
+    """
     with session() as (conn, cursor):
         where = "WHERE processing_status = 'pending'" if only_pending else ""
         cursor.execute(f"SELECT id, source_pdf_path, law_id FROM law_versions {where} ORDER BY id;")
         versions = cursor.fetchall()
         total = len(versions)
         if total == 0:
-            print("Nincs feldolgozandó fájl " "(az összes verzió feldolgozásához: python parser.py --all)")
+            print("Nincs feldolgozandó fájl (az összes verzió feldolgozásához: python parser.py --all)")
             return
 
         ok_files = 0

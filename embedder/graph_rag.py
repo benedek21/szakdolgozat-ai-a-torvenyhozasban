@@ -1,14 +1,17 @@
 from rag import VERSION_DATES
 
 def _law_maps(cursor):
+    """Törvény-azonosító leképezések: téma -> id, id -> téma, rövid név -> id."""
     cursor.execute("SELECT id, topic, short_name FROM laws;")
     rows = cursor.fetchall()
     return {"topic_to_id": {t: i for i, t, _ in rows}, "id_to_topic": {i: t for i, t, _ in rows}, "name_to_id": {n: i for i, _, n in rows},}
 
 def section_key(node, maps):
+    """A szakasz-csomópont kulcsa ``section:<téma>:<szakasz>`` alakban (mint a tudásgráfban)."""
     return f"section:{maps['id_to_topic'].get(node[0])}:{node[1]}"
 
 def subgraph(seed_nodes, rows, edges, maps):
+    """A felület részgráfja: a seed- és gráfszakaszok csomópontjai, valamint a köztük futó élek."""
     nodes, seen = [], set()
     for role, items in (("seed", seed_nodes), ("graph", [(maps["name_to_id"].get(r[0]), r[3]) for r in rows])):
         for node in items:
@@ -19,12 +22,14 @@ def subgraph(seed_nodes, rows, edges, maps):
     return nodes, [e for e in edges if e["src"] in seen and e["dst"] in seen]
 
 def resolve_seed_nodes(seed_rows, maps):
+    """A seed-sorok ``(law_id, szakasz)`` csomópontjai, sorrendtartóan, ismétlés nélkül."""
     ids = maps["name_to_id"]
     return list(dict.fromkeys((ids[row[0]], row[3]) for row in seed_rows if row[0] in ids))
 
 _VALID = "sr.valid_from <= %(d)s::date AND (sr.valid_to IS NULL OR sr.valid_to >= %(d)s::date)"
 
 def _in_degree_map(cursor, target_date):
+    """Szakaszonkénti befok a ``target_date`` napon hatályos belső és ÁFA–SZJA hivatkozásokból."""
     cursor.execute(f"""
         SELECT CASE WHEN sr.dst_law_topic IS NULL THEN sr.law_id ELSE lt.id END AS cel_law, sr.dst_section_number, count(*)
         FROM section_references sr
@@ -35,6 +40,10 @@ def _in_degree_map(cursor, target_date):
     return {(lid, sec): n for lid, sec, n in cursor.fetchall() if lid is not None}
 
 def _one_hop(cursor, frontier_by_law, target_date, maps):
+    """Egy ugrás a hivatkozási gráfban a frontier szakaszaiból, mindkét irányban.
+
+    Visszatérés: ``(talált csomópontok és a hozzájuk vezető élek száma, beolvasott élek száma, élpárok)``.
+    """
     found, links = {}, set()
     edges = 0
     for law_id, sections in sorted(frontier_by_law.items()):
@@ -76,6 +85,11 @@ def _one_hop(cursor, frontier_by_law, target_date, maps):
     return found, edges, links
 
 def expand_neighbours(cursor, seeds, target_date, hops, max_neighbours, maps):
+    """A seedek gráfszomszédai legfeljebb ``hops`` ugrásig, legfeljebb ``max_neighbours`` darab.
+
+    Sorrend: ugrásszám, fontosság (PageRank, ha a napra van pillanatkép, különben befok), a seedekhez kötő élek
+    száma. Visszatérés: ``(szomszédok, stats)``; a stats a felületnek szóló éleket is tartalmazza.
+    """
     empty = {"seed_count": len(seeds), "edges_scanned": 0, "neighbours_found": 0, "neighbours_kept": 0, "ranking": "nincs", "hops": hops}
 
     if not seeds:
@@ -126,6 +140,7 @@ def expand_neighbours(cursor, seeds, target_date, hops, max_neighbours, maps):
     return neighbours, dict(empty, edges=edges, edges_scanned=edges_all, neighbours_found=len(candidates), neighbours_kept=len(neighbours), ranking=ranking)
 
 def _pagerank_if_matching_snapshot(cursor, target_date):
+    """PageRank a ``graph_metrics``-ből, ha a legutóbbi pillanatkép a ``target_date`` napja; különben jelzi, hogy befok kell."""
     cursor.execute("SELECT max(snapshot_date) FROM graph_metrics;")
     row = cursor.fetchone()
     if not row or row[0] is None or row[0] != target_date:
@@ -137,6 +152,10 @@ def _pagerank_if_matching_snapshot(cursor, target_date):
     return "pagerank", {(l, s): (p or 0.0) for l, s, p in cursor.fetchall()}
 
 def fetch_neighbour_texts(cursor, neighbours, target_date, char_budget):
+    """A szomszéd szakaszok ``target_date`` napon hatályos szövege, a ``char_budget`` keretig.
+
+    Szakaszonként egy sor (a chunkok összefűzve, ``similarity = None``). Visszatérés: ``(sorok, keretstatisztika)``.
+    """
     rows, used, dropped, dangling, cut = [], 0, 0, 0, 0
 
     for law_id, section_number, _hop, _score, _ranking in neighbours:

@@ -33,7 +33,7 @@ SEED_PER_SECTION = int(os.getenv("SEED_PER_SECTION", "3"))
 SEED_POOL = 30              # a seed-lépés ennyi sűrű találatból indul
 SEED_WHOLE_CHARS = 1500     # SEED_PER_SECTION = 3: eddig a hosszig megy a teljes szakasz a kontextusba
 IVFFLAT_PROBES = 100
-MIN_SIMILARITY  = 0.78      # küszöb ez alatt nem generálunk 
+MIN_SIMILARITY  = 0.78      # küszöb ez alatt nem generálunk
 
 # GRAPHRAG paraméterek
 GRAPH_HOPS = 1
@@ -55,6 +55,7 @@ VERSION_DATES = """version_dates AS (
 # lazy loading: a modellek csak az első híváskor töltődnek be
 @lru_cache(maxsize=None)
 def get_embedding_model():
+    """Az e5-large embedding-modell (CPU), az első híváskor töltődik be, utána gyorsítótárból jön."""
     print(f"Embedding modell betöltése: {EMBEDDING_MODEL} (device=cpu)")
     model = SentenceTransformer(EMBEDDING_MODEL, device="cpu", revision=MODEL_REVISIONS.get(EMBEDDING_MODEL))
     print("Embedding modell betöltve.")
@@ -62,12 +63,17 @@ def get_embedding_model():
 
 @lru_cache(maxsize=None)
 def get_reranker():
+    """A cross-encoder reranker (CPU, ``RERANK_MAX_LENGTH``), az első híváskor töltődik be, utána gyorsítótárból jön."""
     print(f"Reranker modell betöltése: {RERANK_MODEL} (device=cpu, max_length={RERANK_MAX_LENGTH or 'alap'})")
     model = CrossEncoder(RERANK_MODEL, device="cpu", max_length=RERANK_MAX_LENGTH, revision=MODEL_REVISIONS.get(RERANK_MODEL))
     print("Reranker modell betöltve.")
     return model
 
 def detect_law_filter(query: str):
+    """A kérdésben említett törvény: ``"AFA"``, ``"SZJA"`` vagy ``None``.
+
+    Ha a kérdés mindkettőt vagy egyiket sem említi, nincs szűrés (``None``).
+    """
     query_lower = query.lower()
     afa = any(w in query_lower for w in ["áfa", "általános forgalmi", "forgalmi adó", "áfá"])
     szja = any(w in query_lower for w in ["szja", "személyi jövedelemadó", "jövedelemadó", "személyi"])
@@ -75,6 +81,10 @@ def detect_law_filter(query: str):
     return None if afa == szja else "AFA" if afa else "SZJA"
 
 def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    """Sűrű vektoros keresés a ``target_date`` napon hatályos chunkok között.
+
+    Visszatérés: legfeljebb ``limit`` sor ``(short_name, valid_from, valid_to, section_number, chunk_text, similarity)`` alakban, hasonlóság szerint csökkenő sorrendben.
+    """
     cursor.execute("SELECT '[1]'::vector;")        # betölti a pgvectort, különben a SET nem ismeri az ivfflat.probes-t
     cursor.execute(f"SET ivfflat.probes = {int(IVFFLAT_PROBES)};")
     law_sql = "AND l.topic = %s" if law_filter else ""
@@ -98,10 +108,17 @@ def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, targ
     return cursor.fetchall()
 
 def _rerank(query, candidates):
+    """A jelölteket a cross-encoder pontja szerint rendezi; a pont 7. elemként a sor végére kerül."""
     scores = get_reranker().predict([(query, row[4]) for row in candidates],batch_size=4)
     return [(*row, score) for score, row in sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)]
 
 def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    """A közös seed-lépés: sűrű keresés, majd rerank (minden keresési mód ebből indul).
+
+    A sűrű top-``SEED_POOL`` első ``limit*3`` szakaszának chunkjait pontozza a reranker; ``SEED_PER_SECTION``
+    szerint szakaszonként egy vagy több chunk marad, ``limit`` szakaszig. ``SEED_PER_SECTION = 3`` esetén a rövid
+    szakaszok egészben kerülnek a kontextusba (``_whole_sections``).
+    """
     candidates = search_dense(cursor, embedding, law_filter=law_filter, limit=SEED_POOL if SEED_PER_SECTION else limit * 3, target_date=target_date)
     if not candidates:
         return []
@@ -118,7 +135,11 @@ def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIM
     return _whole_sections(cursor, out, target_date) if SEED_PER_SECTION == 3 else out
 
 def _whole_sections(cursor, rows, target_date):
-    # a chunkoló a felsorolást pontonként darabolja, egy pont önmagában nem értelmezhető: a rövid szakasz egészben megy
+    """A legfeljebb ``SEED_WHOLE_CHARS`` hosszú szakaszok chunksorait a szakasz teljes szövegére cseréli.
+
+    A chunkoló a felsorolást pontonként darabolja, egy pont önmagában nem értelmezhető. A sor a szakasz legjobb
+    chunkjának helyére kerül, annak reranker-pontjával; a hasonlóság a szakasz chunkjainak maximuma.
+    """
     d = target_date or datetime.date.today()
     cursor.execute(f"""
         WITH {VERSION_DATES}
@@ -145,6 +166,10 @@ def _whole_sections(cursor, rows, target_date):
     return out
 
 def _fill_budget(seeds, ranked, char_budget):
+    """A seedek után a rangsor szerinti további szakaszokat ad hozzá, amíg a ``char_budget`` keret engedi.
+
+    Visszatérés: ``(sorok, stats)``; a stats a felhasznált és az eldobott karaktereket, szakaszokat írja le.
+    """
     rows = list(seeds)
     seen = {(r[0], r[3]) for r in seeds}
     used = seed_chars = len(build_context(rows))
@@ -168,6 +193,7 @@ def _fill_budget(seeds, ranked, char_budget):
     return rows, stats
 
 def search_rerank_budget(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, char_budget=CONTEXT_CHAR_BUDGET):
+    """Kontrollmód: a rerank seedjei, a kontextus feltöltve a megadott karakterkeretig (gráf nélkül)."""
     seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
     if not seeds:
         return [], {"char_budget": char_budget, "chars_used": 0, "candidates": 0, "sections": 0, "reason": "nincs seed"}
@@ -177,6 +203,10 @@ def search_rerank_budget(cursor, embedding, query, law_filter=None, limit=RETRIE
     return rows, stats
 
 def search_graphrag(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
+    """Hivatkozási-gráfos keresés: a seed-szakaszokból a ``section_references`` élein bővít.
+
+    Visszatérés: ``(sorok, gráfstatisztika)``; ha nincs szomszéd, a seedekkel tér vissza (visszaesés rerankra).
+    """
     import graph_rag
 
     seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
@@ -199,6 +229,11 @@ def search_graphrag(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_L
     return seeds + rows, gstats
 
 def search_kg(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, kg_variant=None):
+    """Tudásgráfos keresés: a seedek után a ``kg.search`` jelöltjei és segédsorai jönnek.
+
+    A gráf legfeljebb ``KG_CHAR_BUDGET`` karaktert adhat, a teljes kontextus ``CONTEXT_CHAR_BUDGET`` alatt marad.
+    A ``merge`` ablációban a seedek és a gráfszakaszok közös cross-encoder-rangsorba kerülnek.
+    """
     from kg import search as kg_search
 
     seeds = search_rerank(cursor, embedding, query, law_filter=law_filter, limit=limit, target_date=target_date)
@@ -217,6 +252,11 @@ def search_kg(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, 
     return seeds + rows, kstats
 
 def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None, search_mode="rerank", kg_variant=None, char_budget=None):
+    """Keresés a megadott módban (``dense``, ``rerank``, ``graphrag``, ``kg``, ``rerank_budget``).
+
+    Visszatérés: ``(sorok, stats | None)``; egy sor ``(short_name, valid_from, valid_to, section_number, chunk_text, similarity)``, a rerank 7. elemként a pontot fűzi hozzá, a gráfból jött
+    sor ``similarity`` értéke ``None``.
+    """
     kw = {"law_filter": law_filter, "limit": limit, "target_date": target_date}
     if search_mode == "dense":
         return search_dense(cursor, query_embedding, **kw), None
@@ -231,9 +271,15 @@ def retrieve(cursor, query_embedding, query, law_filter=None, limit=RETRIEVAL_LI
     raise ValueError(f"ismeretlen keresési mód: {search_mode}")
 
 def _date(d):
+    """A dátum ``ÉÉÉÉ.HH.NN`` alakban; ``None`` esetén ``Visszavonásig``."""
     return d.strftime("%Y.%m.%d") if d else "Visszavonásig"
 
 def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None, kg_variant=None, char_budget=None):
+    """Teljes visszakeresés egy kérdésre: törvényszűrő, kérdés-embedding, keresés és gárdák.
+
+    Visszatérés: szótár ``results``, ``sources``, ``graph_stats``, ``search_time`` és ``guard`` kulcsokkal; a
+    ``guard`` ``no_results`` vagy ``min_similarity``, ha nem szabad generálni.
+    """
     target_date = target_date or datetime.date.today()
     law_filter = law_filter_override if law_filter_override is not None else detect_law_filter(query)
     query_embedding = get_embedding_model().encode(f"query: {query}", normalize_embeddings=True).tolist()
@@ -275,6 +321,7 @@ def retrieve_sources(query, target_date=None, search_mode="rerank", limit=RETRIE
     return out
 
 def _search_stats(r, search_mode, generation_time=None):
+    """A felületnek és a mérésnek szóló statisztika: keresési idő, sorok száma, mód, gráfadatok."""
     stats = {"search_time": r["search_time"], "chunks_processed": len(r["results"])}
     if generation_time is not None:
         stats["generation_time"] = generation_time
@@ -282,6 +329,11 @@ def _search_stats(r, search_mode, generation_time=None):
 
 def ask_structured(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None, kg_variant=None,
                    char_budget=None):
+    """Kérdés megválaszolása egy lépésben: visszakeresés, generálás, opcionálisan RAG-triád.
+
+    Visszatérés: szótár ``answer``, ``sources``, ``stats``, ``triad`` és ``context`` kulcsokkal; gárda esetén a
+    rögzített gárdaválasz.
+    """
     r = retrieve_sources(query, target_date=target_date, search_mode=search_mode, limit=limit,
                          law_filter_override=law_filter_override, kg_variant=kg_variant, char_budget=char_budget)
     if r["guard"]:
@@ -299,6 +351,10 @@ def ask_structured(query, target_date=None, run_validation=False, search_mode="r
     return {"answer": answer, "sources": r["sources"], "stats": stats, "triad": triad_scores, "context": context}
 
 def ask_structured_stream(query, target_date=None, run_validation=False, search_mode="rerank", limit=RETRIEVAL_LIMIT, law_filter_override=None):
+    """Mint az ``ask_structured``, de eseményeket ad: ``sources``, ``token`` (szövegdarab), végül ``done``.
+
+    A ``done`` esemény a teljes választ, a statisztikát, a triádot, a generálási időt és az első token idejét viszi.
+    """
     r = retrieve_sources(query, target_date=target_date, search_mode=search_mode, limit=limit, law_filter_override=law_filter_override)
     if r["guard"]:
         yield {"type": "done", "answer": GUARD_ANSWERS[r["guard"]], "sources": [], "stats": None, "triad": None, "generation_time": 0.0, "ttft": None}
@@ -326,13 +382,16 @@ def ask_structured_stream(query, target_date=None, run_validation=False, search_
     yield {"type": "done", "answer": answer, "sources": sources, "stats": stats, "triad": triad_scores, "generation_time": gen_time, "ttft": ttft}
 
 def _context_part(row):
+    """Egy sor kontextusblokkja: ``[törvény | szakasz | Hatályos: tól - ig]`` fejléc és a szöveg."""
     short_name, valid_from, valid_to, section_number, chunk_text = row[:5]
     return f"[{short_name} | {section_number} | Hatályos: {_date(valid_from)} - {_date(valid_to)}]\n{chunk_text}"
 
 def build_context(results):
+    """A sorokból összeállított kontextus, blokkonként üres sorral elválasztva."""
     return "\n\n".join(_context_part(row) for row in results)
 
 def _build_prompt(query, context):
+    """A generátor promptja: a forrásszövegek, a válaszadás szabályai és a kérdés."""
     return f"""FORRÁSSZÖVEGEK:
 {context}
 
@@ -353,16 +412,19 @@ VÁLASZ:"""
 _GEN_OPTIONS = {"temperature": 0.1, "num_predict": 1024, "num_ctx": 8192}
 
 def _ollama_post(query, context, stream):
+    """Generálási kérés az Ollamának (``LLM_MODEL``, ``_GEN_OPTIONS``), streamelve vagy egyben."""
     return requests.post(f"{OLLAMA_HOST}/api/generate", stream=stream, timeout=200,
                          json={"model": LLM_MODEL, "prompt": _build_prompt(query, context), "stream": stream,
                                "options": _GEN_OPTIONS})
 
 def _ollama_error(e):
+    """Olvasható hibaüzenet az Ollama-hívás kivételéből (a kapcsolódási hibát külön jelzi)."""
     if isinstance(e, requests.exceptions.ConnectionError):
         return f"Hiba: Nem sikerült csatlakozni az Ollama-hoz ({OLLAMA_HOST}). Ellenőrizd hogy fut-e az Ollama."
     return f"Hiba: {e}"
 
 def generate(query, context):
+    """A válasz egyben; hiba esetén a hibaüzenet szövege."""
     try:
         response = _ollama_post(query, context, stream=False)
         response.raise_for_status()
@@ -371,6 +433,7 @@ def generate(query, context):
         return _ollama_error(e)
 
 def generate_stream(query, context):
+    """A válasz szövegdarabonként; hiba esetén egyetlen hibaüzenet."""
     try:
         with _ollama_post(query, context, stream=True) as response:
             response.raise_for_status()

@@ -29,6 +29,11 @@ FOOTNOTE_BLOCK_START = re.compile(r'\s\d+A\s+(?=.{0,80}(?:\d{4}\.\s*évi|\d{4}\s
 
 
 def extract_references_from_text(text: str, src_section_number: str, src_topic: str):
+    """Egy szakasz szövegéből kinyeri a más szakaszokra mutató hivatkozásokat.
+
+    Visszatérés: ``(cél szakasz, cél törvény témája, típus, nyers szöveg)`` négyesek listája; a típus
+    ``internal``, ``cross_law`` vagy ``external``. Egy célra az első előfordulás marad.
+    """
     refs = {}       # kulcs -> (cél, cél törvénye, típus, nyers szöveg); az első előfordulás marad
 
     # a szakasz végére ragadt szerkesztői lábjegyzet-blokk levágása
@@ -65,8 +70,11 @@ def extract_references_from_text(text: str, src_section_number: str, src_topic: 
     return list(refs.values())
 
 def extract_all_references(all_versions=False):
-    # all_versions=False: a ma hatályos szakaszok élei 
-    # all_versions=True: historikus keresés - csak azokat a feldolgozott verziókat dolgozza fel, amelyeknek még nincs éle
+    """Kinyeri a hivatkozásokat, és a ``section_references`` táblába írja.
+
+    ``all_versions=False``: a ma hatályos szakaszok élei (ezeket előbb törli, így idempotens);
+    ``all_versions=True``: csak azok a feldolgozott verziók, amelyeknek még nincs éle (historikus keresés, additív).
+    """
     where = CURRENT_FILTER if not all_versions else """lv.processing_status IN ('extracted', 'processed')
               AND NOT EXISTS (SELECT 1 FROM section_references sr WHERE sr.src_version_id = lv.id)"""
     with session() as (conn, cursor):

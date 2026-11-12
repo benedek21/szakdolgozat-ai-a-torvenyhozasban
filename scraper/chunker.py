@@ -15,6 +15,7 @@ _POINT_SPLIT = re.compile(
     r'(?=[a-z]{1,2}\) (?!(?:(?:[a-z]{1,2}\)|és|vagy|illetve|valamint|[,–-])\s*)*(?:pont|alpont)))')
 
 def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
+    """Egy szakasz szövegét a jogi szerkezet (bekezdés, pont) mentén legfeljebb ``limit`` karakteres darabokra vágja."""
     # 1. Bekezdések (pl. "(1)", "(2)", "(1a)") azonosítása és vágása a jogi struktúra szerint
     paragraphs = _PARA_SPLIT.split(text)
     chunks = []
@@ -43,6 +44,7 @@ def split_into_chunks(text, limit=CHUNK_SIZE_LIMIT):
 _LONG_SEPARATORS = ("; ", ", ", " ")
 
 def _split_long(text, limit, seps=_LONG_SEPARATORS):
+    """A ``limit``-nél hosszabb szöveget a ``seps`` elválasztók sorrendjében, végső esetben karakterre vágja."""
     if len(text) <= limit:
         return [text]
     if not seps:
@@ -69,6 +71,7 @@ def _split_long(text, limit, seps=_LONG_SEPARATORS):
     return out
 
 def _append_recursive(chunks, text, limit):
+    """A szöveget mondatonként ``limit`` alatti darabokra bontja (egy mondat átfedéssel), és a ``chunks``-hoz fűzi."""
     if len(text) <= limit:
         if text not in chunks:
             chunks.append(text)
@@ -93,6 +96,11 @@ def _append_recursive(chunks, text, limit):
         chunks.append(current_chunk.strip())
 
 def section_chunks(short_name, valid_from, valid_to, sec_num, content, part, chapter, chapter_title, section_title):
+    """Egy szakasz metaadat-sora és chunkjai.
+
+    A chunkok elejére a hierarchia-előtag kerül (törvény, fejezet, szakasz, cím), mert az embedder a chunk
+    szövegét vektorizálja. Visszatérés: ``(metaadat, [chunk, ...])``.
+    """
     start_date = valid_from.strftime("%Y.%m.%d")
     end_date = valid_to.strftime("%Y.%m.%d") if valid_to else "Visszavonásig"
 
@@ -113,6 +121,7 @@ def section_chunks(short_name, valid_from, valid_to, sec_num, content, part, cha
     return metadata, [f"{context_prefix}\n{chunk}" for chunk in split_into_chunks(content)]
 
 def fetch_sections(cursor, all_versions=False):
+    """A chunkolandó szakaszok: a ma hatályosak, vagy ``all_versions`` esetén minden feldolgozott verzió."""
     where = CURRENT_FILTER if not all_versions else "lv.processing_status IN ('extracted', 'processed')"
     cursor.execute(f"""
         WITH {VERSION_DATES}
@@ -128,14 +137,15 @@ def fetch_sections(cursor, all_versions=False):
     return cursor.fetchall()
 
 def process_chunks(all_versions: bool = False):
-    # chunkolási stratégia:
-    # 1. all_versions=False: minden szakasz ma hatályos verziója -> jelenlegi állapot kereshetősége;
-    #    a meglévő chunkot felülírja, az embeddinget törli
-    # 2. all_versions=True: minden feldolgozott verzió (historikus keresés); a már chunkolt
-    #    szakasz-verzióhoz nem nyúl (ON CONFLICT DO NOTHING), így a meglévő embeddingek megmaradnak
+    """Chunkolja a szakaszokat a ``document_chunks`` táblába.
+
+    ``all_versions=False``: minden szakasz ma hatályos verziója; a meglévő chunkot felülírja, az embeddingjét törli.
+    ``all_versions=True``: minden feldolgozott verzió (historikus keresés); a már chunkolt szakasz-verzióhoz nem nyúl,
+    így a meglévő embeddingek megmaradnak.
+    """
 
     with session() as (conn, cursor):
-        print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter, " f"{'minden verzió' if all_versions else 'ma hatályos'})")
+        print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter, {'minden verzió' if all_versions else 'ma hatályos'})")
         sections = fetch_sections(cursor, all_versions=all_versions)
         print(f"Összesen {len(sections)} {'szakasz-verzió' if all_versions else 'jelenleg hatályos szakasz'}")
 
