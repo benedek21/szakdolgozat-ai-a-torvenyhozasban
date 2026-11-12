@@ -13,7 +13,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Mérési eredmények · Jog(A)I", page_icon="§", layout="wide")
 
-EVAL_DIR = Path("/app/embedder/eval_out_all_v1")
+EVAL_DIR = Path("/app/embedder/eval_out")      # az evaluate_batch alapértelmezett kimenete: új mérés után magától frissül
 REPORT = EVAL_DIR / "report.json"
 SCORES = EVAL_DIR / "scores.json"     # a bíró és az NLI-módszer neve ennek a metájában van
 GENERATIONS = EVAL_DIR / "generations.json"    # rekordonkénti értékek, a szóráshoz
@@ -351,7 +351,7 @@ with st.expander("Kategóriánként (feltáró, kis elemszám)"):
                "időbeli változási blokkja a gráf korábbi futásaiban tárolt számértékeket teszi a kontextusba. "
                "Kis elemszám: bemutatás, nem statisztikai állítás.")
 
-ABLATION = Path("/app/embedder/eval_out_vegleges_abl/retrieval_report.json")      # külön mérés, csak a végleges készleten
+ABLATION = Path("/app/embedder/eval_out_ablacio/retrieval_report.json")      # külön mérés (--out-dir /app/eval_out_ablacio), csak a végleges készleten
 if ABLATION.exists():
     with st.expander("A tudásgráf rétegei (abláció, csak visszakeresés)"):
         abl = json.loads(ABLATION.read_text(encoding="utf-8"))["summary"]

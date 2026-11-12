@@ -156,7 +156,7 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
         for key, now in (("rerank_model", rag.RERANK_MODEL), ("rerank_max_length", rag.RERANK_MAX_LENGTH),
                          ("seed_per_section", rag.SEED_PER_SECTION), ("question_set", QUESTION_SET)):
             if old.get(key) != now:
-                print(f"Hiba: a {path} rekordjai más beállítással készültek ({key}: {old.get(key)}, most: {now}); új --out-dir kell.")
+                print(f"Hiba: a {path} rekordjai más beállítással készültek ({key}: {old.get(key)}, most: {now}); a {OUT_DIR} mappát nevezd át, vagy adj meg másik --out-dir-t.")
                 sys.exit(1)
     if generate:
         budget_from = (budget_from or RETRIEVE_FILE) if "rerank_matched" in modes else None
