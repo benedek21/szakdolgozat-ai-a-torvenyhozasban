@@ -9,7 +9,5 @@ embedder/eval_out*/
 !embedder/eval_out_ablacio/
 
 
-# Markdown csak lokálisan; a repóban csak ez a kettő
 *.md
 !/README.md
-!/development.md
