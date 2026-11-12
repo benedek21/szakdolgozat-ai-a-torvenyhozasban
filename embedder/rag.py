@@ -14,10 +14,10 @@ DB_URL = os.getenv("DATABASE_URL")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
 EMBEDDING_MODEL = "intfloat/multilingual-e5-large"
-RERANK_MODEL    = os.getenv("RERANK_MODEL", "BAAI/bge-reranker-v2-m3")
+RERANK_MODEL = os.getenv("RERANK_MODEL", "BAAI/bge-reranker-v2-m3")
 _RERANK_MAX_LENGTHS = {"BAAI/bge-reranker-v2-m3": 1024}
 RERANK_MAX_LENGTH = int(os.getenv("RERANK_MAX_LENGTH", "0")) or _RERANK_MAX_LENGTHS.get(RERANK_MODEL)
-LLM_MODEL     = "gemma3:4b"
+LLM_MODEL = "gemma3:4b"
 
 # a Hugging Face-modellek
 MODEL_REVISIONS = {
@@ -33,7 +33,7 @@ SEED_PER_SECTION = int(os.getenv("SEED_PER_SECTION", "3"))
 SEED_POOL = 30              # a seed-lépés ennyi sűrű találatból indul
 SEED_WHOLE_CHARS = 1500     # SEED_PER_SECTION = 3: eddig a hosszig megy a teljes szakasz a kontextusba
 IVFFLAT_PROBES = 100
-MIN_SIMILARITY  = 0.78      # küszöb ez alatt nem generálunk
+MIN_SIMILARITY = 0.78       # e küszöb alatt nem generálunk
 
 # GRAPHRAG paraméterek
 GRAPH_HOPS = 1

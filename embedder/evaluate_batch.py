@@ -463,7 +463,7 @@ def run_report(source=None, report_path=None, with_triad=True):
     if any("correct" in r for r in gen_records):
         rows += ps.pair_table(gen_records, ps.RETRIEVAL_PAIRS, ("correct",), ps.correct_value)
     if rows:
-        primary = ps.primary_for((gen_data.get("meta") or {}).get("question_set", "alap"))
+        primary = ps.primary_for((gen_data.get("meta") or {}).get("question_set"))
         paired["retrieval"] = {"rows": rows, "decision": ps.decide(rows, primary)}
         ps.print_table(rows, "Páros statisztika, retrieval; * = fő pár")
         if paired["retrieval"]["decision"]:

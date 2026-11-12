@@ -74,7 +74,6 @@ class ConceptMatcher:
         ``case_sensitive``: a tulajdonnév-jellegű egyszavas fogalmak kulcsai (pl. „Közösség” = EU); ezek csak nagy
         kezdőbetűvel illeszkednek.
         """
-        # case_sensitive: tulajdonnév-jellegű egyszavas fogalmak kulcsai ("Közösség" = EU),
         self._index = defaultdict(list)
         self._case_sensitive = set(case_sensitive)
         self._labels = {}

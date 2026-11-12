@@ -103,7 +103,7 @@ def ask_llm_json(prompt: str):
     """JSON-választ kér a bíró modelltől; túl hosszú prompt vagy hibás válasz esetén ``None``."""
     num_ctx = _judge_num_ctx(prompt)
     if num_ctx is None:
-        print(f"Hiba: a prompt tul hosszu a birohoz ({len(prompt)} kar, max num_ctx {JUDGE_NUM_CTX_MAX})")
+        print(f"Hiba: a prompt túl hosszú a bíró modellnek ({len(prompt)} kar, max num_ctx {JUDGE_NUM_CTX_MAX})")
         return None
     body = {
         "model": LLM_MODEL,
