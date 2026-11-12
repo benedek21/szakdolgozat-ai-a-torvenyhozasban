@@ -171,7 +171,7 @@ def history(cur):
     runs = cur.fetchall()
     graphs, union = [], nx.Graph()
     for run_id, snap in runs:
-        idx = kg_search.load_index(cur, run_id, snap)
+        idx = kg_search.load_index(cur, run_id)
         g = community_graph(idx)
         graphs.append((run_id, snap, g, chapter_of(idx)))
         union.add_nodes_from(g.nodes)
@@ -229,7 +229,6 @@ def analyse(idx):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-id", type=int, default=None)
-    ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--history", action="store_true", help="Leiden minden kész futáson (warm start), csak olvas")
     args = ap.parse_args()
 
@@ -240,12 +239,10 @@ def main():
     if args.history:
         print(json.dumps(history(cur), ensure_ascii=False, indent=2))
         return
-    run_id, snapshot = kg_search.resolve_run(cur, args.run_id)
-    idx = kg_search.load_index(cur, run_id, snapshot)
+    run_id = kg_search.resolve_run(cur, args.run_id)[0]
+    idx = kg_search.load_index(cur, run_id)
     metrics, report = analyse(idx)
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    if args.dry_run:
-        return
     cur.execute("SELECT node_key, id FROM kg_nodes WHERE run_id = %s;", (run_id,))
     id_of = dict(cur.fetchall())
     cur.execute("DELETE FROM kg_node_metrics WHERE run_id = %s;", (run_id,))

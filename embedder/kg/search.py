@@ -80,8 +80,7 @@ def is_concept_edge(e, nodes):
 
 
 class KGIndex:
-    def __init__(self, nodes, edges, run_id=None, snapshot_date=None):
-        self.run_id, self.snapshot_date = run_id, snapshot_date
+    def __init__(self, nodes, edges):
         self.nodes = {n["key"]: n for n in nodes}
         self.out = defaultdict(list)
         self.inc = defaultdict(list)
@@ -272,13 +271,11 @@ def latest_run(cursor, target_date):
 def resolve_run(cursor, run_id=None):
     # a megadott vagy a legutóbbi kész futás
     if run_id is None:
-        run = latest_run(cursor, datetime.date.today())
-    else:
-        cursor.execute("SELECT id, snapshot_date FROM kg_runs WHERE id = %s;", (run_id,))
-        run = cursor.fetchone()
-    return run
+        return latest_run(cursor, datetime.date.today())
+    cursor.execute("SELECT id, snapshot_date FROM kg_runs WHERE id = %s;", (run_id,))
+    return cursor.fetchone()
 
-def load_index(cursor, run_id, snapshot_date=None):
+def load_index(cursor, run_id):
     with _lock:
         if run_id in _cache:
             return _cache[run_id]
@@ -299,8 +296,8 @@ def load_index(cursor, run_id, snapshot_date=None):
         edges = [{"src": a, "dst": b, "type": t, "method": m, "weight": w, "evidence": ev,
                   "source_law_id": sl, "source_section_number": ss, "props": p or {}}
                  for a, b, t, m, w, ev, sl, ss, p in cursor.fetchall()]
-        idx = KGIndex(nodes, edges, run_id=run_id, snapshot_date=snapshot_date)
-        _cache.clear()          
+        idx = KGIndex(nodes, edges)
+        _cache.clear()
         _cache[run_id] = idx
         return idx
 
@@ -488,7 +485,7 @@ def search_kg(cursor, query, query_embedding, seeds, law_filter=None, target_dat
         stats.update(fallback_rerank=True, reason="nincs a dátumra érvényes kész KG-futás")
         return [], stats
     run_id, snapshot = run
-    idx = load_index(cursor, run_id, snapshot)
+    idx = load_index(cursor, run_id)
     stats.update(kg_run_id=run_id, kg_snapshot=str(snapshot), snapshot_matches=(snapshot == target_date))
 
     topic = law_filter if law_filter in idx.sections_per_topic else None

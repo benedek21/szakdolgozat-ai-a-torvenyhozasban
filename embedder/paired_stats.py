@@ -1,11 +1,6 @@
-# Páros statisztika kérdésenként
+# Páros statisztika kérdésenként (bootstrap CI, Wilcoxon, előjelpróba, Holm); az evaluate_batch report köre hívja.
 # A ismétlések átlaga egy kérdésnek számít; a különbség mindig A − B.
-#
-#  docker compose run --rm embedder python /app/paired_stats.py --retrieval /app/eval_out_p0_retrieve/retrieval.json \
-#      --triad /app/eval_out_t7/scores.json --out /app/eval_out_p0_retrieve/paired_stats.json
 
-import json
-import argparse
 from collections import defaultdict
 
 import numpy as np
@@ -163,31 +158,6 @@ def triad_value(r, metric):
 def correct_value(r, metric):
     return r.get("correct")
 
-def run(retrieval_path=None, triad_path=None, out_path=None):
-    out = {"meta": {"bootstrap_n": BOOTSTRAP_N, "bootstrap_seed": BOOTSTRAP_SEED, "ci": "percentilis 95%",
-                    "wilcoxon": "kétoldalú, zero_method=pratt", "sign_test": "binomtest p=0,5, a döntetlenek nélkül",
-                    "holm_table": "kérdéstípusonként a párok × metrikák családja (feltáró)",
-                    "holm_primary": "a fő pár két elsődleges tesztje (döntés)"}}
-    if retrieval_path:
-        with open(retrieval_path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        rows = pair_table(data["records"], RETRIEVAL_PAIRS, RETRIEVAL_METRICS, retrieval_value)
-        out["retrieval"] = {"source": retrieval_path, "rows": rows, "decision": decide(rows)}
-        print_table(rows, f"Páros statisztika, retrieval ({retrieval_path}); * = fő pár")
-        print_decision(out["retrieval"]["decision"])
-    if triad_path:
-        with open(triad_path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        rows = pair_table(data["records"], TRIAD_PAIRS, TRIAD_METRICS, triad_value)
-        out["triad"] = {"source": triad_path, "groundedness_method": data["meta"].get("groundedness_method"),
-                        "judge_model": data["meta"].get("judge_model"), "rows": rows}
-        print_table(rows, f"Páros statisztika, triád ({triad_path})")
-    if out_path:
-        with open(out_path, "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False, indent=2)
-        print(f"\nMentve: {out_path}")
-    return out
-
 def print_decision(dec):
     if not dec:
         print("\nDöntési szabály: a fő pár hiányzik a bemenetből.")
@@ -197,11 +167,3 @@ def print_decision(dec):
         print(f"  {t['metric']:<11} Δ={t['mean_diff']:+.3f} CI [{t['ci_low']:+.3f}, {t['ci_high']:+.3f}], "
               f"Wilcoxon p={fmt(t['wilcoxon_p'], 4)} (Holm {fmt(t['wilcoxon_p_holm_primary'], 4)}), "
               f"előjelpróba p={fmt(t['sign_p'], 4)}, +/−/= {t['wins']}/{t['losses']}/{t['ties']} → {t['verdict']}")
-
-if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Páros statisztika kérdésenként (bootstrap CI, Wilcoxon, előjelpróba, Holm)")
-    p.add_argument("--retrieval", help="retrieval.json (evaluate_batch --phase retrieve)")
-    p.add_argument("--triad", help="scores.json (evaluate_batch --phase score + grounding)")
-    p.add_argument("--out", help="kimeneti JSON")
-    a = p.parse_args()
-    run(a.retrieval, a.triad, a.out)

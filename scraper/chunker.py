@@ -127,14 +127,12 @@ def fetch_sections(cursor, all_versions=False):
     """)
     return cursor.fetchall()
 
-def process_chunks(dry_run: bool = True, all_versions: bool = False):
+def process_chunks(all_versions: bool = False):
     # chunkolási stratégia:
     # 1. all_versions=False: minden szakasz ma hatályos verziója -> jelenlegi állapot kereshetősége;
     #    a meglévő chunkot felülírja, az embeddinget törli
     # 2. all_versions=True: minden feldolgozott verzió (historikus keresés); a már chunkolt
     #    szakasz-verzióhoz nem nyúl (ON CONFLICT DO NOTHING), így a meglévő embeddingek megmaradnak
-    # args:
-    # dry_run: ha True, csak megmutatja az eredményeket, de nem menti el
 
     with session() as (conn, cursor):
         print(f"Szakaszok lekérése (limit: {CHUNK_SIZE_LIMIT} karakter, " f"{'minden verzió' if all_versions else 'ma hatályos'})")
@@ -155,59 +153,39 @@ def process_chunks(dry_run: bool = True, all_versions: bool = False):
 
             for i, chunk_with_context in enumerate(chunks):
                 if len(sample_chunks) < 5:
-                    sample_chunks.append({
-                        'section': section[3],
-                        'chunk_index': i,
-                        'total_chunks': len(chunks),
-                        'length': len(chunk_with_context),
-                        'preview': chunk_with_context[:140]
-                    })
+                    parts_info = f"({i + 1}/{len(chunks)})" if len(chunks) > 1 else ""
+                    sample_chunks.append(f"\n  {section[3]} {parts_info} — {len(chunk_with_context)} karakter\n  {chunk_with_context[:140]}...")
 
-                if not dry_run:
-                    cursor.execute(f"""
-                        INSERT INTO document_chunks
-                            (section_id, chunk_index, metadata_text, chunk_text, token_count)
-                        VALUES (%s, %s, %s, %s, %s)
-                        ON CONFLICT (section_id, chunk_index) {on_conflict};
-                    """, (s_id, i, metadata, chunk_with_context, len(chunk_with_context)))
-                    inserted += cursor.rowcount
-
+                cursor.execute(f"""
+                    INSERT INTO document_chunks
+                        (section_id, chunk_index, metadata_text, chunk_text, token_count)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (section_id, chunk_index) {on_conflict};
+                """, (s_id, i, metadata, chunk_with_context, len(chunk_with_context)))
+                inserted += cursor.rowcount
                 chunk_counter += 1
 
         print(f"\n{'=' * 60}")
-        print(f"Eredmény {'(Teszt mód - nincs mentés)' if dry_run else '(MENTVE)'}")
+        print("Eredmény")
         print(f"{'=' * 60}")
         print(f"Feldolgozott szakaszok: {len(sections)}")
         print(f"Generált chunkok:       {chunk_counter}")
-        if not dry_run:
-            print(f"Beszúrt/frissített:     {inserted}")
-        if len(sections) > 0:
+        print(f"Beszúrt/frissített:     {inserted}")
+        if sections:
             print(f"Átlag chunk/szakasz:   {chunk_counter / len(sections):.1f}")
 
         if sample_chunks:
             print(f"\nMinta chunkok (első {len(sample_chunks)}):")
-            for sc in sample_chunks:
-                parts_info = f"({sc['chunk_index']+1}/{sc['total_chunks']})" if sc['total_chunks'] > 1 else ""
-                print(f"\n  {sc['section']} {parts_info} — {sc['length']} karakter")
-                print(f"  {sc['preview']}...")
+            print("\n".join(sample_chunks))
 
-        if not dry_run:
-            cursor.execute("""
-                UPDATE law_versions
-                SET processing_status = 'processed'
-                WHERE processing_status = 'extracted';
-            """)
-            conn.commit()
-            print(f"\nMentés sikeres.")
-        else:
-            print(f"\nTeszt módban futott. A változások nem lettek mentve.")
-            print(f"Az éles futtatáshoz: python chunker.py [--all-versions]")
+        cursor.execute("UPDATE law_versions SET processing_status = 'processed' WHERE processing_status = 'extracted';")
+        conn.commit()
+        print("\nMentés sikeres.")
 
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Szakaszok chunkolása a document_chunks táblába")
     ap.add_argument("--all-versions", action="store_true", help="minden verzió chunkolása (historikus keresés); a meglévő chunkokhoz nem nyúl")
-    ap.add_argument("--dry-run", action="store_true", help="csak kiírja az eredményt, nem ment")
     args = ap.parse_args()
-    print(f"Chunker futtatás{' (Teszt mód)' if args.dry_run else ' - változások mentése'}:")
-    process_chunks(dry_run=args.dry_run, all_versions=args.all_versions)
+    print("Chunker futtatás - változások mentése:")
+    process_chunks(all_versions=args.all_versions)

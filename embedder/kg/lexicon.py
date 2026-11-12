@@ -38,8 +38,7 @@ def term_stems(label):
     return tuple(stem(t) for t in tokens(label))
 
 def normalize_label(label):
-    label = re.sub(r"\s+", " ", (label or "")).strip(" ,;:.-–")
-    return label
+    return re.sub(r"\s+", " ", (label or "")).strip(" ,;:.-–")
 
 def concept_key(topic, label):
     # a kulcs tő-alapú, így a "adóalanyok" és az "adóalany" egy csomópont
@@ -79,7 +78,8 @@ class ConceptMatcher:
             return True
         return (last and len(term) >= cls.MIN_PREFIX and tok.startswith(term) and len(tok) - len(term) <= cls.MAX_EXTRA)
 
-    def find(self, text, strict_case=True):        return Counter(key for _s, _e, key in self.find_spans(text, strict_case))
+    def find(self, text, strict_case=True):
+        return Counter(key for _s, _e, key in self.find_spans(text, strict_case))
 
     def find_spans(self, text, strict_case=True):
         text = text or ""

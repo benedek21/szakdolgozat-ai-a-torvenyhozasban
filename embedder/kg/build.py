@@ -70,6 +70,8 @@ def load_citations_db(cur, snapshot_date):
         GROUP BY 1, 2, 3, 4;
     """, {"d": snapshot_date})
     return cur.fetchall()
+
+
 class KGBuilder:
     def __init__(self):
         self.nodes = {}                 # key -> dict
@@ -475,7 +477,6 @@ def _print_cooccurrence(builder, top=15):
 def main():
     ap = argparse.ArgumentParser(description="Hibrid tudásgráf")
     ap.add_argument("--date", default=None, help="hatályállapot (YYYY-MM-DD), alapértelmezés: ma")
-    ap.add_argument("--dry-run", action="store_true", help="csak statisztika")
     ap.add_argument("--no-embed", action="store_true", help="fogalom-embedding nélkül")
     args = ap.parse_args()
 
@@ -491,10 +492,6 @@ def main():
 
     builder = KGBuilder().build(sections, citations)
     _print_report(builder)
-
-    if args.dry_run:
-        print("\n--dry-run: nem írt az adatbázisba.")
-        return
 
     cur.close()
     embeddings = {} if args.no_embed else embed_concepts(builder)

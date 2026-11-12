@@ -4,9 +4,9 @@ services:
     container_name: szakdoga_ollama
     restart: unless-stopped
     volumes:
-      - E:/Ollama:/root/.ollama   # E:\Ollama megosztása a Dockerrel, duplikáció nélkül
+      - ${OLLAMA_DIR:-ollama_data}:/root/.ollama   # Docker-kötet
     ports:
-      - "127.0.0.1:11435:11434"       # csak helyi gépről, diagnosztikára (a 11434-et a natív Windows Ollama foglalja); a szolgáltatások a docker hálón érik el
+      - "127.0.0.1:11435:11434"       # csak helyi gépről, diagnosztikára 
     deploy:
       resources:
         reservations:
@@ -80,7 +80,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./frontend:/app
-      - ./embedder:/app/embedder:ro    # Beolvassa a rag.py-t és validator.py-t
+      - ./embedder:/app/embedder:ro    
       - ./model_cache:/root/.cache/huggingface
     ports:
       - "127.0.0.1:8501:8501"
@@ -98,3 +98,6 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+
+volumes:
+  ollama_data:

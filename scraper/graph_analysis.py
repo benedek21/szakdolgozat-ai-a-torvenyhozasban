@@ -13,9 +13,8 @@ from main import session, VERSION_DATES, CURRENT_FILTER
 
 NODE_FILTER = CURRENT_FILTER.replace("CURRENT_DATE", "%(d)s::date")
 
-def build_graph(cursor, d):
-    cursor.execute("SELECT id, topic FROM laws;")
-    topic_to_law_id = {topic: law_id for law_id, topic in cursor.fetchall()}
+def build_graph(cursor, d, topics):
+    topic_to_law_id = {topic: law_id for law_id, topic in topics.items()}
     cursor.execute(f"""
         WITH {VERSION_DATES}
         SELECT lv.law_id, ls.section_number
@@ -54,18 +53,10 @@ def print_graph(G, counts):
     print(f"Kihagyott élek: {counts['skipped'] + counts['dangling']} (ebből lógó, a cél nem hatályos: {counts['dangling']})")
 
 def compute_metrics(G):
-    in_deg = dict(G.in_degree())
-    out_deg = dict(G.out_degree())
-
-    # PageRank: él nélküli gráfnál egyenletes eloszlás
-    if G.number_of_edges() == 0:
-        n = G.number_of_nodes()
-        pagerank = {node: (1.0 / n if n else 0.0) for node in G}
-    else:
-        try:
-            pagerank = nx.pagerank(G)
-        except nx.PowerIterationFailedConvergence:
-            pagerank = nx.pagerank(G, max_iter=1000)
+    try:
+        pagerank = nx.pagerank(G)
+    except nx.PowerIterationFailedConvergence:
+        pagerank = nx.pagerank(G, max_iter=1000)
 
     betweenness = nx.betweenness_centrality(G)
 
@@ -73,9 +64,8 @@ def compute_metrics(G):
     components = sorted(nx.weakly_connected_components(G), key=lambda comp: (-len(comp), sorted(comp)))
     component_id = {node: cid for cid, comp in enumerate(components) for node in comp}
 
-    metrics = {node: {"in_degree": in_deg.get(node, 0), "out_degree": out_deg.get(node, 0),
-                      "pagerank": pagerank.get(node, 0.0), "betweenness": betweenness.get(node, 0.0),
-                      "component_id": component_id.get(node, 0)}
+    metrics = {node: {"in_degree": G.in_degree(node), "out_degree": G.out_degree(node), "pagerank": pagerank[node],
+                      "betweenness": betweenness[node], "component_id": component_id[node]}
                for node in G.nodes()}
     return metrics, components
 
@@ -88,12 +78,9 @@ TOP_LISTS = [
      "be={in_degree:3} | ki={out_degree:3} | PR={pagerank:.5f}"),
 ]
 
-def report(cursor, G, metrics, components):
-    cursor.execute("SELECT id, topic FROM laws;")
-    law_id_to_topic = {law_id: topic for law_id, topic in cursor.fetchall()}
-
+def report(topics, metrics, components):
     def label(node):
-        return f"{law_id_to_topic.get(node[0], node[0])} {node[1]}"
+        return f"{topics[node[0]]} {node[1]}"
 
     nodes = list(metrics.keys())
     for key, title, line in TOP_LISTS:
@@ -108,21 +95,18 @@ def report(cursor, G, metrics, components):
     print(f"{'=' * 70}")
     print(f"Komponensek száma: {len(components)}")
     for cid, comp in enumerate(components[:10]):
-        topics = sorted({str(law_id_to_topic.get(n[0], n[0])) for n in comp})
-        print(f"  komponens #{cid}: {len(comp):4} csomópont | törvény(ek): {', '.join(topics)}")
+        print(f"  komponens #{cid}: {len(comp):4} csomópont | törvény(ek): {', '.join(sorted({topics[n[0]] for n in comp}))}")
     if len(components) > 10:
         print(f"  ... és további {len(components) - 10} komponens")
 
     isolated = [n for n in nodes if metrics[n]["in_degree"] == 0 and metrics[n]["out_degree"] == 0]
     print(f"\nIzolált csomópontok: {len(isolated)} / {len(nodes)}")
 
-def summary_row(cursor, d, G, counts, metrics, components):
-    cursor.execute("SELECT id, topic FROM laws;")
-    topic = dict(cursor.fetchall())
+def summary_row(topics, d, G, counts, metrics, components):
     top = sorted(metrics, key=lambda n: (-metrics[n]["pagerank"], n))[:3]
     isolated = sum(1 for m in metrics.values() if m["in_degree"] == 0 and m["out_degree"] == 0)
     return (f"{d} | {G.number_of_nodes():5} | {G.number_of_edges():5} | {counts['skipped']:6} | {counts['dangling']:5} | "
-            f"{len(components):5} | {isolated:5} | {nx.density(G):.5f} | " + ", ".join(f"{topic[n[0]]} {n[1]}" for n in top))
+            f"{len(components):5} | {isolated:5} | {nx.density(G):.5f} | " + ", ".join(f"{topics[n[0]]} {n[1]}" for n in top))
 
 def save_metrics(cursor, metrics, d):
     rows = [(law_id, section_number, d, m["in_degree"], m["out_degree"], m["pagerank"], m["betweenness"],
@@ -141,40 +125,34 @@ def save_metrics(cursor, metrics, d):
     """, rows)
     return len(rows)
 
-def version_dates(cursor):
-    cursor.execute("SELECT DISTINCT valid_from FROM law_versions " "WHERE processing_status IN ('extracted', 'processed') ORDER BY 1;")
-    return [r[0] for r in cursor.fetchall()]
-
-def run_graph_analysis(date=None, all_versions=False, dry_run=False):
+def run_graph_analysis(date=None, all_versions=False):
     with session() as (conn, cursor):
+        cursor.execute("SELECT id, topic FROM laws;")
+        topics = dict(cursor.fetchall())
         if all_versions:
-            dates = version_dates(cursor)
+            cursor.execute("SELECT DISTINCT valid_from FROM law_versions WHERE processing_status IN ('extracted', 'processed') ORDER BY 1;")
+            dates = [r[0] for r in cursor.fetchall()]
             print("dátum      | csúcs |   él  | kihagy |  lógó | komp. | izol. | sűrűség | top-3 PageRank")
         else:
             cursor.execute("SELECT CURRENT_DATE;")
             dates = [date or cursor.fetchone()[0]]
         saved = 0
         for d in dates:
-            G, counts = build_graph(cursor, d)
+            G, counts = build_graph(cursor, d, topics)
             metrics, components = compute_metrics(G)
             if all_versions:
-                print(summary_row(cursor, d, G, counts, metrics, components))
+                print(summary_row(topics, d, G, counts, metrics, components))
             else:
                 print(f"Pillanatkép: {d}")
                 print_graph(G, counts)
-                report(cursor, G, metrics, components)
-            if not dry_run:
-                saved += save_metrics(cursor, metrics, d)
-        if dry_run:
-            print("\n--dry-run: nincs DB-írás")
-        else:
-            conn.commit()
-            print(f"\nMentve a graph_metrics táblába: {saved} sor, {len(dates)} pillanatkép")
+                report(topics, metrics, components)
+            saved += save_metrics(cursor, metrics, d)
+        conn.commit()
+        print(f"\nMentve a graph_metrics táblába: {saved} sor, {len(dates)} pillanatkép")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", type=datetime.date.fromisoformat)
     ap.add_argument("--all-versions", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    run_graph_analysis(a.date, a.all_versions, a.dry_run)
+    run_graph_analysis(a.date, a.all_versions)

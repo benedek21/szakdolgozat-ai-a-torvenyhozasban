@@ -9,6 +9,8 @@ rem Napló: data\snapshots\build_all.log  (a lépések teljes kimenete)
 cd /d "%~dp0"
 if not exist ".env" (echo HIBA: hiányzik a .env ^(POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, HF_TOKEN^) & exit /b 1)
 for /f "usebackq eol=# tokens=1,* delims==" %%a in (".env") do set "%%a=%%b"
+rem a PDF-ek Git LFS-ben vannak; LFS nélkül klónozva csak mutatófájlok, és üres adatbázis épülne
+findstr /s /m /c:"git-lfs.github.com/spec" "data\*.pdf" >nul && (echo HIBA: a data mappa PDF-jei Git LFS-mutatók. Futtasd: git lfs install, majd git lfs pull & exit /b 1)
 
 if /i not "%~1"=="/y" (
     echo Ez TÖRLI a teljes adatbázist ^(%POSTGRES_DB%^) és mindent újraépít; előtte mentés készül a data\snapshots mappába.
@@ -60,7 +62,7 @@ call :run "Alapséma" || goto :fail
 set "C=%DB% -f /tmp/kg_schema.sql"
 call :run "KG-séma" || goto :fail
 
-for %%s in ("main.py" "parser.py" "data_analyzer.py" "gap_analysis.py" "reference_extractor.py" "reference_extractor.py --all-versions" "graph_analysis.py" "graph_analysis.py --all-versions" "chunker.py" "chunker.py --all-versions") do (
+for %%s in ("main.py" "parser.py" "gap_analysis.py" "reference_extractor.py" "reference_extractor.py --all-versions" "graph_analysis.py" "graph_analysis.py --all-versions" "chunker.py" "chunker.py --all-versions") do (
     set "C=docker compose run --rm -T scraper python %%~s"
     call :run "scraper %%~s" || goto :fail
 )
@@ -93,7 +95,7 @@ echo KÉSZ. Felület: http://localhost:8501   Napló: %LOG%
 exit /b 0
 
 rem ---------------------------------------------------------------------------
-rem a %C% parancs futtatása; nem nulla kilépési kód vagy elnyelt hiba (Traceback, "Hiba történt") esetén 1
+rem a %C% parancs futtatása; nem nulla kilépési kód vagy hiba esetén
 :run
 echo [%time:~0,8%] %~1
 >>"%LOG%" echo ===== %~1  %date% %time%
@@ -101,7 +103,7 @@ echo [%time:~0,8%] %~1
 set "RC=%errorlevel%"
 type "%STEP%" >> "%LOG%"
 if not "%RC%"=="0" exit /b 1
-findstr /c:"Traceback" /c:"Hiba t" "%STEP%" >nul && exit /b 1
+findstr /c:"Traceback" /c:"Hiba t" /c:"Hiba (" "%STEP%" >nul && exit /b 1
 exit /b 0
 
 :fail

@@ -118,7 +118,7 @@ def normalize_text(text):
         return ""
     text = re.sub(r'[\u00a0\u2000-\u200a\u202f\u205f\u3000]', ' ', text)
     text = re.sub(r'\s+', ' ', text)
-    text = re.sub(r'(\d)\s*\.\s*§', r'\1. §', text)                 # "14 . §" -> "14. §"
+    text = re.sub(r'(\d)\s*\.?\s*§', r'\1. §', text)                # "14 . §", "14§", "14 §" -> "14. §"
     text = re.sub(r'(\(\d+\))([A-ZÁÉÍÓÖŐÚÜŰ])', r'\1 \2', text)     # "(1)Az" -> "(1) Az"
     return text.strip()
 
@@ -126,8 +126,8 @@ HYPHEN_WORD_RE = re.compile(r'\w+-\w+')
 HANGING_HYPHEN_RE = re.compile(r'(?:és|vagy|illetve|valamint|illetőleg)\b')
 
 def join_lines(lines, hyphenated=frozenset()):
-    # a szakasz sorait egybefüggő szöveggé fűzi, a PDF-tördelés hibáit javítva
-    # hyphenated: a dokumentumban sor közben is kötőjellel írt szavak (kisbetűsen); ezeknél a sorvégi kötőjel valódi
+    # a szakasz sorait egybefüggő szöveggé fűzi
+    # hyphenated: a dokumentumban sor közben is kötőjellel írt szavak
     out = ""
     for ln in lines:
         ln = ln.strip()

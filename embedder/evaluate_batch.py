@@ -17,10 +17,12 @@ sys.path.insert(0, "/app")  # embedder mount /app alatt van a konténerben
 import rag
 import validator
 import retrieval_metrics as rm
+from retrieval_metrics import mean
 from kg import search as kg_search
 import paired_stats as ps
+from paired_stats import fmt, record_label
 
-GENERATOR_MODEL = "gemma3:4b"
+GENERATOR_MODEL = rag.LLM_MODEL
 JUDGE_MODEL = validator.LLM_MODEL
 SEARCH_MODES = ("rerank", "graphrag", "kg")
 CONTROL_MODES = ("rerank_budget", "rerank_matched")  
@@ -76,9 +78,6 @@ def marker(r):
 
 def label(mode, variant):
     return mode if variant is None else f"{mode}/{variant}"
-
-def record_label(r):
-    return label(r["mode"], r.get("variant"))
 
 def banner(title):
     print("=" * 72)
@@ -151,24 +150,15 @@ def run_questions(generate, modes, repeats, variants=("full",), match_to=("kg",)
 
     path = GEN_FILE if generate else RETRIEVE_FILE
     done, records = load_records(path, "generate" if generate else "retrieve")
-    # más rerankerrel készült rekordok mellé nem folytatunk (a rerank_model nélküli régi kimenet az alapmodellé)
+    # más rerankerrel, seed-lépéssel vagy kérdéskészlettel készült rekordok mellé 
     if records:
         old = read_json(path).get("meta", {})
-        prev = (old.get("rerank_model", "cross-encoder/ms-marco-MiniLM-L-6-v2"), old.get("rerank_max_length"))
-        if prev != (rag.RERANK_MODEL, rag.RERANK_MAX_LENGTH):
-            print(f"Hiba: a {path} rekordjai más rerankerrel készültek ({prev[0]}); új --out-dir kell.")
-            sys.exit(1)
-        if old.get("seed_per_section", False) != rag.SEED_PER_SECTION:
-            print(f"Hiba: a {path} rekordjai más seed-lépéssel készültek (seed_per_section: {old.get('seed_per_section', False)}); új --out-dir kell.")
-            sys.exit(1)
-        if old.get("question_set", "alap") != QUESTION_SET:
-            print(f"Hiba: a {path} rekordjai a(z) {old.get('question_set', 'alap')} kérdéskészlettel készültek; új --out-dir kell.")
-            sys.exit(1)
+        for key, now in (("rerank_model", rag.RERANK_MODEL), ("rerank_max_length", rag.RERANK_MAX_LENGTH),
+                         ("seed_per_section", rag.SEED_PER_SECTION), ("question_set", QUESTION_SET)):
+            if old.get(key) != now:
+                print(f"Hiba: a {path} rekordjai más beállítással készültek ({key}: {old.get(key)}, most: {now}); új --out-dir kell.")
+                sys.exit(1)
     if generate:
-        if any("context_sha1" not in r for r in records):
-            print(f"Hiba: a {GEN_FILE} régi rekordokat tartalmaz")
-            sys.exit(1)
-        rag.LLM_MODEL = GENERATOR_MODEL
         budget_from = (budget_from or RETRIEVE_FILE) if "rerank_matched" in modes else None
         meta = {"generator_model": GENERATOR_MODEL}
     else:
@@ -297,13 +287,6 @@ def run_grounding():
     print(f"\nMentve: {SCORE_JSON}")
     print(f"Mentve: {SCORE_CSV}")
 
-def mean(values):
-    valid = [v for v in values if v is not None]
-    return sum(valid) / len(valid) if valid else None
-
-def fmt(value, digits=3):
-    return "n/a" if value is None else f"{value:.{digits}f}"
-
 def check_determinism(gen_records):
     by_marker = {}
     for r in gen_records:
@@ -406,41 +389,40 @@ def run_report(source=None, report_path=None, with_triad=True):
                         f"{fmt(t['answer_relevance'], 2):<8}")
         print_table(qtype, header, rows)
 
-    if any(r.get("context_chars") is not None for r in gen_records):
-        print()
-        banner("Kontextus: a generátornak átadott teljes szöveg (rag.build_context)")
-        header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}" f"{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
-        for qtype in types + ["ÖSSZES"]:
-            rows = []
-            for mode in modes:
-                s = summary.get(f"{qtype}|{mode}")
-                if not s:
-                    continue
-                m = s["retrieval"]
-                rows.append(f"{mode:<24}{s['n']:<5}{fmt(m['recall@5']):<8}{fmt(m['recall@10']):<8}{fmt(m['ndcg@10']):<9}"
-                            f"{fmt(m['precision@10']):<8}{fmt(m['recall@ctx']):<8}{fmt(m['context_chars'], 0):<8}"
-                            f"{fmt(m['n_sections'], 1):<7}{fmt(m['relevant_per_1k']):<8}")
-            print_table(qtype, header, rows)
+    print()
+    banner("Kontextus: a generátornak átadott teljes szöveg (rag.build_context)")
+    header = (f"{'mód':<24}{'n':<5}{'R@5':<8}{'R@10':<8}{'nDCG@10':<9}{'P@10':<8}{'R@ctx':<8}" f"{'kar.':<8}{'szak.':<7}{'rel/1k':<8}")
+    for qtype in types + ["ÖSSZES"]:
+        rows = []
+        for mode in modes:
+            s = summary.get(f"{qtype}|{mode}")
+            if not s:
+                continue
+            m = s["retrieval"]
+            rows.append(f"{mode:<24}{s['n']:<5}{fmt(m['recall@5']):<8}{fmt(m['recall@10']):<8}{fmt(m['ndcg@10']):<9}"
+                        f"{fmt(m['precision@10']):<8}{fmt(m['recall@ctx']):<8}{fmt(m['context_chars'], 0):<8}"
+                        f"{fmt(m['n_sections'], 1):<7}{fmt(m['relevant_per_1k']):<8}")
+        print_table(qtype, header, rows)
 
-        budgeted = [r for r in gen_records if r.get("char_budget") is not None and r.get("context_chars") is not None]
-        if budgeted:
-            print("\nKeret-diagnosztika (rerank_budget / rerank_matched):")
-            budget_summary = {}
-            for mode in sorted({record_label(r) for r in budgeted}):
-                sub = [(r, r["stats"]["graph"] or {}) for r in budgeted if record_label(r) == mode]
-                b = {"n": len(sub),
-                     "over_budget": [r["question_id"] for r, _ in sub if r["context_chars"] > r["char_budget"]],
-                     "exhausted": sorted({r["question_id"] for r, g in sub if g.get("exhausted")}),
-                     "seed_over_budget": sorted({r["question_id"] for r, g in sub if g.get("seed_over_budget")}),
-                     "mean_fill": mean(r["context_chars"] / r["char_budget"] for r, _ in sub if r["char_budget"]),
-                     "mismatch_chars_used": sum(1 for r, g in sub if not r["stats"].get("guard")
-                                                and g.get("chars_used") != r["context_chars"])}
-                budget_summary[mode] = b
-                print(f"  {mode}: n={b['n']}, átlagos kitöltés {fmt(b['mean_fill'])}, keret felett: {len(b['over_budget'])}, "
-                      f"jelöltek elfogytak (a keret nem telt meg): {len(b['exhausted'])} {b['exhausted']}, "
-                      f"a seedek egyedül is a keret felett: {len(b['seed_over_budget'])} {b['seed_over_budget']}, "
-                      f"chars_used ≠ context_chars: {b['mismatch_chars_used']}")
-            summary["budget_diagnostics"] = budget_summary
+    budgeted = [r for r in gen_records if r.get("char_budget") is not None]
+    if budgeted:
+        print("\nKeret-diagnosztika (rerank_budget / rerank_matched):")
+        budget_summary = {}
+        for mode in sorted({record_label(r) for r in budgeted}):
+            sub = [(r, r["stats"]["graph"] or {}) for r in budgeted if record_label(r) == mode]
+            b = {"n": len(sub),
+                 "over_budget": [r["question_id"] for r, _ in sub if r["context_chars"] > r["char_budget"]],
+                 "exhausted": sorted({r["question_id"] for r, g in sub if g.get("exhausted")}),
+                 "seed_over_budget": sorted({r["question_id"] for r, g in sub if g.get("seed_over_budget")}),
+                 "mean_fill": mean(r["context_chars"] / r["char_budget"] for r, _ in sub if r["char_budget"]),
+                 "mismatch_chars_used": sum(1 for r, g in sub if not r["stats"].get("guard")
+                                            and g.get("chars_used") != r["context_chars"])}
+            budget_summary[mode] = b
+            print(f"  {mode}: n={b['n']}, átlagos kitöltés {fmt(b['mean_fill'])}, keret felett: {len(b['over_budget'])}, "
+                  f"jelöltek elfogytak (a keret nem telt meg): {len(b['exhausted'])} {b['exhausted']}, "
+                  f"a seedek egyedül is a keret felett: {len(b['seed_over_budget'])} {b['seed_over_budget']}, "
+                  f"chars_used ≠ context_chars: {b['mismatch_chars_used']}")
+        summary["budget_diagnostics"] = budget_summary
 
     paired = {}
     rows = ps.pair_table(gen_records, ps.RETRIEVAL_PAIRS, ps.RETRIEVAL_METRICS, ps.retrieval_value)

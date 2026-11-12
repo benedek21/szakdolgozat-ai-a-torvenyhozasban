@@ -15,7 +15,71 @@ NODE_COLORS = {"law": "#ef4444", "part": "#f97316", "chapter": "#eab308", "secti
                "concept": "#10B981", "external_act": "#a855f7", "amount": "#ec4899"}
 NODE_NAMES = {"law": "törvény", "part": "rész", "chapter": "fejezet", "section": "szakasz", "concept": "fogalom",
               "external_act": "külső jogszabály", "amount": "összeg"}
+NODE_INFO = {
+    "law": "Az ÁFA vagy az SZJA törvény egésze.",
+    "part": "A törvény legnagyobb szerkezeti egysége (például „HARMADIK RÉSZ”).",
+    "chapter": "A rész alatti szerkezeti egység a címével (például „XIII. Fejezet”).",
+    "section": "A törvény egy szakasza (§): a keresés és a hivatkozások alapegysége.",
+    "concept": "Jogi fogalom a törvény szövegéből, gépi szabályokkal kinyerve: értelmező rendelkezésből, "
+               "„a továbbiakban:” rövidítésből, illetve szakasz- vagy fejezetcímből.",
+    "external_act": "Másik jogszabály, amelyet a törvény rövidítéssel említ (például Art.).",
+    "amount": "A szövegben kimondott összeg, mérték vagy határidő (forint, százalék, nap, hónap). Minden érték egyszer "
+              "szerepel, a szakaszok és a fogalmak erre mutatnak.",
+}
+# éltípus: (magyar név, mit jelent, a kiinduló csomópont felől, a cél felől)
+EDGE_INFO = {
+    "PART_OF": ("tagolás", "A törvény szerkezete: a szakasz a fejezet, a fejezet a rész, a rész a törvény része.",
+                "Része ennek", "Részei"),
+    "ABOUT": ("téma", "A szakasz erről a fogalomról szól: a fogalom a szakasz vagy a fejezet címéből származik.",
+              "Témája", "Erről szóló szakaszok"),
+    "MENTIONS": ("említés", "A fogalom előfordul a szakasz szövegében; a súly az előfordulások száma.",
+                 "Említett fogalmak", "Említő szakaszok"),
+    "DEFINES": ("meghatározás", "A szakasz meghatározza a fogalmat (értelmező rendelkezés vagy „a továbbiakban:” rövidítés).",
+                "Meghatározott fogalmak", "Meghatározó szakasz"),
+    "DEFINED_USING": ("definícióban szerepel", "Az egyik fogalom meghatározásának szövegében előfordul a másik fogalom.",
+                      "Definíciójában szereplő fogalmak", "Fogalmak, amelyek definíciójában szerepel"),
+    "SAME_TERM": ("azonos kifejezés", "Ugyanaz a kifejezés mindkét törvényben fogalom: híd az ÁFA és az SZJA között.",
+                  "Ugyanez a másik törvényben", "Ugyanez a másik törvényben"),
+    "CITES": ("hivatkozás", "Az egyik szakasz szövege hivatkozik a másikra (például „a 14. § (2) bekezdése szerint”).",
+              "Hivatkozott szakaszok", "Rá hivatkozó szakaszok"),
+    "INTERNAL": ("hivatkozás", "Az egyik szakasz szövege hivatkozik ugyanannak a törvénynek egy másik szakaszára.",
+                 "Hivatkozott szakaszok", "Rá hivatkozó szakaszok"),
+    "CROSS_LAW": ("ÁFA–SZJA hivatkozás", "Az egyik törvény szakasza a másik törvény egy szakaszára hivatkozik.",
+                  "Hivatkozott szakaszok", "Rá hivatkozó szakaszok"),
+    "REFERS_TO": ("jogszabály említése", "A szakasz egy másik jogszabályt említ a rövidítésével.",
+                  "Említett jogszabályok", "Említő szakaszok"),
+    "STATES_AMOUNT": ("összeget kimond", "A szakasz kimond egy összeget, mértéket vagy határidőt.",
+                      "Kimondott összegek, mértékek", "Kimondó szakaszok"),
+    "AMOUNT_OF": ("összeg vonatkozása", "Az összeg, mérték vagy határidő ugyanabban a mondatban áll, mint a fogalom: "
+                  "erre a fogalomra vonatkozik.", "Erre a fogalomra vonatkozik", "Rá vonatkozó összegek, mértékek"),
+    "RELATED": ("együttes előfordulás", "A két fogalom sokszor áll ugyanabban a mondatban vagy felsorolási pontban. "
+                "Irány nélküli kapcsolat; a súly az együttállás erőssége (PMI).", "Gyakran együtt szerepel", "Gyakran együtt szerepel"),
+    "EXEMPTS": ("mentesség", "Szövegmintából, kézzel ellenőrizve: „X mentes az Y alól”.", "Mentes ez alól", "Ez alól mentes"),
+    "SUBTYPE_OF": ("minősülés", "Szövegmintából, kézzel ellenőrizve: „X Y-nak minősül”, vagyis X az Y egy fajtája.",
+                   "Ennek minősül (tágabb fogalom)", "Ide tartozó szűkebb fogalmak"),
+    "EXCLUDES": ("kivétel", "Szövegmintából, kézzel ellenőrizve: „X nem minősül Y-nak” vagy „Y, kivéve X”.",
+                 "Kivételek (nem tartoznak alá)", "Ez alá nem tartozik"),
+}
+METRIC_INFO = {
+    "pagerank": ("központiság (PageRank)", "Mennyire központi a csomópont: annál nagyobb, minél több és minél fontosabb "
+                 "csomópont kapcsolódik hozzá."),
+    "fokszám": ("kapcsolatok száma (fokszám)", "Hány éle van a csomópontnak."),
+    "betweenness": ("hídszerep (betweenness)", "Milyen gyakran esik a csomópont más csomópontok közötti legrövidebb útra: "
+                    "a magas érték összekötő szerepet jelez."),
+    "df": ("előfordulás (df)", "Hány szakaszban fordul elő a fogalom."),
+}
+METHOD_INFO = {"structure": "a törvény szerkezetéből (tagolás, címek)", "regex": "szövegmintából, szó szerinti idézettel",
+               "lexicon": "a fogalom szövegbeli előfordulásából", "citation": "a hivatkozások kinyeréséből",
+               "cooccurrence": "az együttes előfordulásokból"}
 LAW_COLORS = {"AFA": "#3B82F6", "SZJA": "#10B981"}
+
+
+def edge_label(t):
+    return f"{EDGE_INFO[t][0]} ({t})" if t in EDGE_INFO else t
+
+
+def glossary(items):
+    return "\n".join(f"- **{name}**: {text}" for name, text in items)
 PALETTE = ["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#f472b6", "#22d3ee", "#a3e635", "#fb923c",
            "#e879f9", "#94a3b8", "#facc15", "#2dd4bf", "#c084fc", "#fda4af"]
 
@@ -93,21 +157,25 @@ if kind == "Tudásgráf (KG)":
     nodes, edges = kg_graph(run[0])
     ntypes = [t for t in NODE_COLORS if any(n["type"] == t for n in nodes)]
     etypes = sorted({e["type"] for e in edges})
-    sel_n = sb.multiselect("Csomóponttípus", ntypes, default=ntypes, format_func=lambda t: NODE_NAMES.get(t, t))
-    sel_e = sb.multiselect("Éltípus", etypes, default=[t for t in etypes if t != "MENTIONS"],
-                           help="A MENTIONS (említés) élek alapból ki vannak kapcsolva: több ezer él, sűrű gombolyagot ad.")
+    sel_n = sb.multiselect("Csomóponttípus", ntypes, default=ntypes, format_func=lambda t: NODE_NAMES.get(t, t),
+                           help="A csomópont a gráf egy eleme (a térképen egy pont):\n\n" + glossary((NODE_NAMES[t], NODE_INFO[t]) for t in ntypes))
+    sel_e = sb.multiselect("Éltípus", etypes, default=[t for t in etypes if t != "MENTIONS"], format_func=edge_label,
+                           help="Az él két csomópont kapcsolata (a térképen egy vonal):\n\n" + glossary((edge_label(t), EDGE_INFO[t][1]) for t in etypes if t in EDGE_INFO)
+                                + "\n\nAz említés (MENTIONS) élek alapból ki vannak kapcsolva: több ezer él, sűrű gombolyagot ad.")
     color_by = "type"
 else:
     day = sb.date_input("Hatályossági dátum", datetime.date.today(), min_value=datetime.date(2010, 1, 1), max_value=datetime.date(2030, 12, 31))
     nodes, edges = citation_graph(day)
     etypes = sorted({e["type"] for e in edges})
     sel_n = ["section"]
-    sel_e = sb.multiselect("Éltípus", etypes, default=etypes)
+    sel_e = sb.multiselect("Éltípus", etypes, default=etypes, format_func=edge_label,
+                           help="A csomópontok a szakaszok, az élek a köztük lévő hivatkozások:\n\n" + glossary((edge_label(t), EDGE_INFO[t][1]) for t in etypes if t in EDGE_INFO))
     color_by = "law"
 
 laws = sorted({n["law"] for n in nodes if n["law"]})
 sel_l = sb.multiselect("Törvény", laws, default=laws, format_func=lambda t: LAW_LABEL.get(t, t))
-size_by = sb.selectbox("Méret", ["pagerank", "fokszám", "betweenness"])
+size_by = sb.selectbox("Méret", ["pagerank", "fokszám", "betweenness"], format_func=lambda m: METRIC_INFO[m][0],
+                       help="Mi szerint legyen nagyobb a csomópont pontja:\n\n" + glossary(METRIC_INFO[m] for m in ("pagerank", "fokszám", "betweenness")))
 hide_iso = sb.checkbox("Izolált csomópontok elrejtése", value=True)
 height = sb.slider("Gráf magassága (px)", 700, 1800, 1150, step=50)
 
@@ -133,20 +201,25 @@ data = {
                "shape": "dot"} for n in vis_n],
     "edges": [{"from": e["from"], "to": e["to"], "type": e["type"], "method": e["method"], "weight": e["weight"],
                "evidence": e["evidence"], "source": e["source"], "color": etype_color[e["type"]]} for e in vis_e],
-    "legend": ({NODE_NAMES.get(t, t): NODE_COLORS[t] for t in sel_n if t in NODE_COLORS} if color_by == "type"
-               else {LAW_LABEL.get(t, t): LAW_COLORS.get(t, "#a3a3a3") for t in sel_l}),
-    "edgeLegend": {t: etype_color[t] for t in sel_e},
+    # jelmagyarázat: [felirat, szín, magyarázat]; az élnél a kód is
+    "legend": ([[NODE_NAMES[t], NODE_COLORS[t], NODE_INFO[t]] for t in sel_n if t in NODE_COLORS] if color_by == "type"
+               else [[LAW_LABEL.get(t, t), LAW_COLORS.get(t, "#a3a3a3"), f"A(z) {LAW_LABEL.get(t, t)} törvény szakaszai."] for t in sel_l]),
+    "edgeLegend": [[EDGE_INFO.get(t, (t,))[0], etype_color[t], EDGE_INFO.get(t, (t, ""))[1], t] for t in sel_e],
+    "edgeInfo": {t: {"name": v[0], "desc": v[1], "out": v[2], "in": v[3]} for t, v in EDGE_INFO.items()},
+    "nodeInfo": {NODE_NAMES[t]: v for t, v in NODE_INFO.items()},
+    "metricInfo": {k: {"name": v[0], "desc": v[1]} for k, v in METRIC_INFO.items()},
+    "methodInfo": METHOD_INFO,
 }
 HTML = """
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
 <div id="wrap">
   <div id="bar"><input id="q" placeholder="Keresés címkére…"><button id="phys">Fizika: ki</button>
-    <button id="fit">Teljes nézet</button><span id="status">Elrendezés…</span></div>
+    <button id="fit">Teljes nézet</button><button id="help" title="Mit jelentenek a színek és a vonalak?">? Jelmagyarázat</button>
+    <span id="status">Elrendezés…</span></div>
   <div id="legend"></div>
   <div id="main">
     <div id="net"></div>
-    <div id="info"><div class="muted">Kattints egy csomópontra vagy élre a részletekért.<br><br>
-      Görgetés: nagyítás · húzás: mozgatás · Enter a keresőben: ugrás a csomópontra.</div></div>
+    <div id="info"></div>
   </div>
 </div>
 <style>
@@ -162,7 +235,12 @@ HTML = """
   #bar button { cursor: pointer; }
   #status { margin-left: auto; color: #525252; font: 0.72rem 'JetBrains Mono', monospace; letter-spacing: 0.02em; }
   #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.72rem; color: #737373; }
-  #legend .item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  #legend .item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
+  #legend .item:hover { color: #f5f5f5; }
+  #info .q { border-bottom: 1px dotted #525252; cursor: help; }
+  #info .desc { color: #a3a3a3; margin: 6px 0 10px; }
+  #info dl { margin: 6px 0 14px; } #info dt { color: #e5e5e5; font-weight: 600; margin-top: 8px; }
+  #info dd { margin: 2px 0 0; color: #a3a3a3; }
   #legend .dot { width: 8px; height: 8px; border-radius: 50% !important; }
   #legend .line { width: 14px; height: 2px; }
   #legend .sep { width: 1px; background: #262626; margin: 0 2px; }
@@ -193,9 +271,31 @@ const data = __DATA__;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const fmt = v => v === null || v === undefined ? "–" : (typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(5)) : esc(v));
 document.getElementById("legend").innerHTML =
-  Object.entries(data.legend).map(([k, c]) => `<span class="item"><span class="dot" style="background:${c}"></span>${esc(k)}</span>`).join("") +
+  data.legend.map(([k, c, d], i) => `<span class="item" data-n="${i}" title="${esc(d)}"><span class="dot" style="background:${c}"></span>${esc(k)}</span>`).join("") +
   '<span class="sep"></span>' +
-  Object.entries(data.edgeLegend).map(([k, c]) => `<span class="item"><span class="line" style="background:${c}"></span>${esc(k)}</span>`).join("");
+  data.edgeLegend.map(([k, c, d, t], i) => `<span class="item" data-e="${i}" title="${esc(t)}: ${esc(d)}"><span class="line" style="background:${c}"></span>${esc(k)}</span>`).join("");
+const edgeName = t => data.edgeInfo[t] ? data.edgeInfo[t].name : t;
+const metric = (k, v) => `<span class="q" title="${esc(data.metricInfo[k].desc)}">${esc(data.metricInfo[k].name)}</span>: ${fmt(v)}`;
+const HINT = `<div class="muted">Kattints egy csomópontra vagy élre a részletekért, a jelmagyarázat egy elemére a jelentéséért.<br><br>
+  Görgetés: nagyítás · húzás: mozgatás · Enter a keresőben: ugrás a csomópontra.</div>`;
+function showGlossary() {
+  const row = (name, color, desc, code, line) => `<dt><span class="${line ? "line" : "dot"}" style="display:inline-block;width:${line ? 14 : 8}px;height:${line ? 2 : 8}px;
+    background:${color};${line ? "" : "border-radius:50%!important;"}margin-right:6px;vertical-align:middle"></span>${esc(name)}${code ? ` <span class="k">${esc(code)}</span>` : ""}</dt><dd>${esc(desc)}</dd>`;
+  info.innerHTML = `<h3>Jelmagyarázat</h3><div class="desc">A gráf pontjai a csomópontok (a színük a típusuk), a vonalak az élek: két csomópont kapcsolata.</div>
+    <b>Csomópontok</b><dl>${data.legend.map(([k, c, d]) => row(k, c, d)).join("")}</dl>
+    <b>Élek</b><dl>${data.edgeLegend.map(([k, c, d, t]) => row(k, c, d, t, true)).join("")}</dl>
+    <b>Méret és mérőszámok</b><dl>${Object.values(data.metricInfo).map(m => `<dt>${esc(m.name)}</dt><dd>${esc(m.desc)}</dd>`).join("")}
+    <dt>forrásszakasz</dt><dd>Az él melyik szakasz szövegéből származik; a szögletes zárójelben álló szám a listákban.</dd></dl>` + HINT;
+}
+document.getElementById("legend").addEventListener("click", ev => {
+  const it = ev.target.closest(".item");
+  if (!it) return;
+  if (it.dataset.n !== undefined) { const [k, c, d] = data.legend[+it.dataset.n];
+    info.innerHTML = `<h3>${esc(k)}</h3><span class="badge" style="color:${c};border-color:${c}">csomópont</span><div class="desc">${esc(d)}</div>` + HINT; }
+  else { const [k, c, d, t] = data.edgeLegend[+it.dataset.e], ei = data.edgeInfo[t];
+    info.innerHTML = `<h3>${esc(k)}</h3><span class="badge" style="color:${c};border-color:${c}">él</span><span class="k">${esc(t)}</span><div class="desc">${esc(d)}</div>` +
+      (ei ? `<div class="muted">A kiinduló csomópontnál: „${esc(ei.out)}”, a célnál: „${esc(ei.in)}”.</div><br>` : "") + HINT; }
+});
 const byId = new Map(data.nodes.map(n => [n.id, n]));
 const adj = new Map(data.nodes.map(n => [n.id, []]));
 data.edges.forEach((e, i) => { e.id = i; adj.get(e.from).push(e); if (e.to !== e.from) adj.get(e.to).push(e); });
@@ -207,32 +307,37 @@ let view = null;
 function showNode(id) {
   const n = byId.get(id), groups = {};
   for (const e of adj.get(id)) {
-    const other = e.from === id ? e.to : e.from, dir = e.from === id ? "→" : "←";
-    (groups[`${dir} ${e.type}`] ||= []).push([other, e]);
+    const other = e.from === id ? e.to : e.from, out = e.from === id && e.to !== id, ei = data.edgeInfo[e.type];
+    const g = (groups[`${e.type}|${out ? 1 : 0}`] ||= {title: ei ? (out ? ei.out : ei.in) : `${out ? "→" : "←"} ${e.type}`, type: e.type, list: []});
+    g.list.push([other, e]);
   }
-  let h = `<h3>${esc(n.full)}</h3><div><span class="badge" style="color:${n.color};border-color:${n.color}">${esc(n.type)}</span>${esc(n.law || "")}</div>
+  let h = `<h3>${esc(n.full)}</h3><div><span class="badge q" style="color:${n.color};border-color:${n.color}" title="${esc(data.nodeInfo[n.type] || "")}">${esc(n.type)}</span>${esc(n.law || "")}</div>
     <div class="k">${esc(n.key)}</div>
-    <div>PageRank: ${fmt(n.pagerank)} · fokszám: ${fmt(n.degree)} · betweenness: ${fmt(n.betweenness)}${n.df ? " · df: " + esc(n.df) : ""}</div>`;
-  if (n.definition) h += `<div class="def">${esc(n.definition)}</div>`;
-  for (const [g, list] of Object.entries(groups).sort()) {
-    h += `<div style="margin-top:6px"><b>${esc(g)}</b> (${list.length})<ul>` + list.slice(0, 40).map(([o, e]) =>
-      `<li><a onclick="focusNode(${o})">${esc(byId.get(o).full)}</a>${e.source ? ' <span class="k">[' + esc(e.source) + "]</span>" : ""}</li>`).join("") +
+    <div>${metric("pagerank", n.pagerank)} · ${metric("fokszám", n.degree)} · ${metric("betweenness", n.betweenness)}${n.df ? " · " + metric("df", +n.df) : ""}</div>`;
+  if (n.definition) h += `<div class="def"><span class="k">definíció</span><br>${esc(n.definition)}</div>`;
+  for (const {title, type, list} of Object.values(groups).sort((a, b) => a.title.localeCompare(b.title, "hu"))) {
+    const ei = data.edgeInfo[type];
+    h += `<div style="margin-top:6px"><b class="q" title="${esc(type)}${ei ? ": " + esc(ei.desc) : ""}">${esc(title)}</b> (${list.length})<ul>` + list.slice(0, 40).map(([o, e]) =>
+      `<li><a onclick="focusNode(${o})">${esc(byId.get(o).full)}</a>${e.source ? ' <span class="k q" title="forrásszakasz: ebből a szakaszból származik az él">[' + esc(e.source) + "]</span>" : ""}</li>`).join("") +
       (list.length > 40 ? `<li class="muted">… még ${list.length - 40}</li>` : "") + "</ul></div>";
   }
   info.innerHTML = h;
 }
 function showEdge(id) {
-  const e = data.edges[id], a = byId.get(e.from), b = byId.get(e.to);
-  info.innerHTML = `<h3>${esc(e.type)}</h3><div class="k">${esc(e.method)} · súly: ${fmt(e.weight)} · forrásszakasz: ${esc(e.source || "–")}</div>
-    <div style="margin:6px 0"><a onclick="focusNode(${a.id})">${esc(a.full)}</a> → <a onclick="focusNode(${b.id})">${esc(b.full)}</a></div>
-    ${e.evidence ? `<div class="def">${esc(e.evidence)}</div>` : ""}`;
+  const e = data.edges[id], a = byId.get(e.from), b = byId.get(e.to), ei = data.edgeInfo[e.type];
+  info.innerHTML = `<h3>${esc(edgeName(e.type))}</h3><span class="badge" style="color:${e.color};border-color:${e.color}">él</span><span class="k">${esc(e.type)}</span>
+    ${ei ? `<div class="desc">${esc(ei.desc)}</div>` : ""}
+    <div style="margin:6px 0"><a onclick="focusNode(${a.id})">${esc(a.full)}</a> ${e.type === "RELATED" ? "—" : "→"} <a onclick="focusNode(${b.id})">${esc(b.full)}</a></div>
+    <div><b>Honnan</b> ${esc(data.methodInfo[e.method] || e.method)}</div>
+    <div><b>Forrásszakasz</b> ${esc(e.source || "–")} · <b>súly</b> ${fmt(e.weight)}</div>
+    ${e.evidence ? `<div class="def"><span class="k">idézet a törvényből</span><br>${esc(e.evidence)}</div>` : ""}`;
 }
 window.focusNode = id => { view.focus(id); showNode(id); };
 
 function view2d() {
   const nodes = new vis.DataSet(data.nodes.map(n => ({...n, title: `${n.full}\\n${n.type}${n.law ? " · " + n.law : ""}`,
     color: {background: n.color, border: n.color, highlight: {background: "#f5f5f5", border: n.color}, hover: {background: n.color, border: "#f5f5f5"}}})));
-  const edges = new vis.DataSet(data.edges.map(e => ({...e, title: e.type + (e.evidence ? "\\n" + e.evidence : ""),
+  const edges = new vis.DataSet(data.edges.map(e => ({...e, title: `${edgeName(e.type)} (${e.type})` + (e.evidence ? "\\n" + e.evidence : ""),
     color: {color: e.color, opacity: 0.45, highlight: e.color, hover: e.color}})));
   const net = new vis.Network(el, {nodes, edges}, {
     layout: {randomSeed: 7, improvedLayout: data.nodes.length < 300},
@@ -253,6 +358,8 @@ function view2d() {
   return {fit: () => net.fit({animation: true}), focus: id => { net.selectNodes([id]); net.focus(id, {scale: 1.3, animation: true}); }};
 }
 
+info.innerHTML = HINT;
+document.getElementById("help").onclick = showGlossary;
 if (typeof vis === "undefined") status.textContent = "A vis-network nem töltődött be (CDN nem érhető el).";
 else {
   view = view2d();

@@ -1,4 +1,4 @@
-import datetime
+from rag import VERSION_DATES
 
 def _law_maps(cursor):
     cursor.execute("SELECT id, topic, short_name FROM laws;")
@@ -18,21 +18,18 @@ def subgraph(seed_nodes, rows, edges, maps):
                 nodes.append({"key": key, "label": f"{maps['id_to_topic'].get(node[0])} {node[1]}", "role": role})
     return nodes, [e for e in edges if e["src"] in seen and e["dst"] in seen]
 
-def resolve_seed_nodes(cursor, seed_rows, maps=None):
-    if maps is None:
-        maps = _law_maps(cursor)
+def resolve_seed_nodes(seed_rows, maps):
     ids = maps["name_to_id"]
     return list(dict.fromkeys((ids[row[0]], row[3]) for row in seed_rows if row[0] in ids))
 
-def _validity(alias="sr"):
-    return (f"{alias}.valid_from <= %(d)s::date AND ({alias}.valid_to IS NULL OR {alias}.valid_to >= %(d)s::date)")
+_VALID = "sr.valid_from <= %(d)s::date AND (sr.valid_to IS NULL OR sr.valid_to >= %(d)s::date)"
 
 def _in_degree_map(cursor, target_date):
     cursor.execute(f"""
         SELECT CASE WHEN sr.dst_law_topic IS NULL THEN sr.law_id ELSE lt.id END AS cel_law, sr.dst_section_number, count(*)
         FROM section_references sr
         LEFT JOIN laws lt ON lt.topic = sr.dst_law_topic
-        WHERE sr.ref_type IN ('internal', 'cross_law') AND {_validity()}
+        WHERE sr.ref_type IN ('internal', 'cross_law') AND {_VALID}
         GROUP BY 1, 2;
     """, {"d": target_date})
     return {(lid, sec): n for lid, sec, n in cursor.fetchall() if lid is not None}
@@ -50,7 +47,7 @@ def _one_hop(cursor, frontier_by_law, target_date, maps):
             WHERE sr.law_id = %(law)s
               AND sr.ref_type IN ('internal', 'cross_law')
               AND sr.src_section_number IN %(secs)s
-              AND {_validity()}
+              AND {_VALID}
         """, {"law": law_id, "secs": secs, "d": target_date})
 
         for src, dst_topic, dst in cursor.fetchall():
@@ -67,7 +64,7 @@ def _one_hop(cursor, frontier_by_law, target_date, maps):
               AND sr.dst_section_number IN %(secs)s
               AND ((sr.dst_law_topic IS NULL AND sr.law_id = %(law)s)
                    OR sr.dst_law_topic = %(topic)s)
-              AND {_validity()}
+              AND {_VALID}
         """, {"law": law_id, "topic": topic, "secs": secs, "d": target_date})
 
         for src_law, src, dst in cursor.fetchall():
@@ -78,12 +75,7 @@ def _one_hop(cursor, frontier_by_law, target_date, maps):
 
     return found, edges, links
 
-def expand_neighbours(cursor, seeds, target_date=None, hops=1, max_neighbours=8, maps=None):
-    if target_date is None:
-        target_date = datetime.date.today()
-    if maps is None:
-        maps = _law_maps(cursor)
-
+def expand_neighbours(cursor, seeds, target_date, hops, max_neighbours, maps):
     empty = {"seed_count": len(seeds), "edges_scanned": 0, "neighbours_found": 0, "neighbours_kept": 0, "ranking": "nincs", "hops": hops}
 
     if not seeds:
@@ -144,21 +136,15 @@ def _pagerank_if_matching_snapshot(cursor, target_date):
     """, (target_date,))
     return "pagerank", {(l, s): (p or 0.0) for l, s, p in cursor.fetchall()}
 
-def fetch_neighbour_texts(cursor, neighbours, target_date=None, char_budget=0):
-    if target_date is None:
-        target_date = datetime.date.today()
+def fetch_neighbour_texts(cursor, neighbours, target_date, char_budget):
     rows, used, dropped, dangling, cut = [], 0, 0, 0, 0
 
     for law_id, section_number, _hop, _score, _ranking in neighbours:
         if used >= char_budget:
             dropped += 1
             continue
-        cursor.execute("""
-            WITH version_dates AS (
-                SELECT id AS version_id, law_id, valid_from,
-                    (LEAD(valid_from) OVER (PARTITION BY law_id ORDER BY valid_from) - 1) AS valid_to
-                FROM law_versions
-            ),
+        cursor.execute(f"""
+            WITH {VERSION_DATES},
             hatalyos AS (
                 SELECT ls.id AS section_id, l.short_name, vd.valid_from, vd.valid_to,
                        ls.section_number
@@ -185,7 +171,7 @@ def fetch_neighbour_texts(cursor, neighbours, target_date=None, char_budget=0):
             continue
 
         parts = []
-        for short_name, vf, vt, sec, txt in chunks:
+        for *_, txt in chunks:
             extra = len(txt) + (1 if parts else 0)
             if used + extra > char_budget:
                 cut += 1
@@ -196,7 +182,7 @@ def fetch_neighbour_texts(cursor, neighbours, target_date=None, char_budget=0):
         if not parts:
             dropped += 1
             continue
-        rows.append((chunks[0][0], chunks[0][1], chunks[0][2], chunks[0][3], "\n".join(parts), None))
+        rows.append((*chunks[0][:4], "\n".join(parts), None))
 
     return rows, {"chars_used": used, "char_budget": char_budget, "dropped_budget": dropped, "truncated": cut, "dangling": dangling}
 

@@ -30,10 +30,12 @@ def run_embedding():
         conn = psycopg2.connect(DB_URL)
         cursor = conn.cursor()
 
-        reuse_src = """(SELECT DISTINCT ON (chunk_text) chunk_text, embedding FROM document_chunks
-                        WHERE embedding IS NOT NULL ORDER BY chunk_text, id) s"""
-        reuse_cond = "t.embedding IS NULL AND t.chunk_text = s.chunk_text"
-        cursor.execute(f"UPDATE document_chunks t SET embedding = s.embedding FROM {reuse_src} WHERE {reuse_cond};")
+        cursor.execute("""
+            UPDATE document_chunks t SET embedding = s.embedding
+            FROM (SELECT DISTINCT ON (chunk_text) chunk_text, embedding FROM document_chunks
+                  WHERE embedding IS NOT NULL ORDER BY chunk_text, id) s
+            WHERE t.embedding IS NULL AND t.chunk_text = s.chunk_text;
+        """)
         print(f"Átvett embedding (azonos chunk_text): {cursor.rowcount}")
         conn.commit()
 

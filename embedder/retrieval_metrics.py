@@ -80,12 +80,12 @@ def context_metrics(ranked, relevant, context_chars):
         "relevant_per_1k": hits / (context_chars / 1000) if context_chars else None,
     }
 
-def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VALUES, context_chars=None):
+def question_metrics(sources, relevant_sections, graph_stats=None, context_chars=None):
     relevant = relevant_set(relevant_sections)
     ranked = ranked_keys(sources)
 
-    metrics = {"relevant_count": len(relevant), "hit_count": len(ranked), "mrr": mrr(ranked, relevant),}
-    for k in k_values:
+    metrics = {"relevant_count": len(relevant), "hit_count": len(ranked), "mrr": mrr(ranked, relevant)}
+    for k in K_VALUES:
         metrics[f"recall@{k}"] = recall_at_k(ranked, relevant, k)
         metrics[f"precision@{k}"] = precision_at_k(ranked, relevant, k)
         metrics[f"ndcg@{k}"] = ndcg_at_k(ranked, relevant, k)
@@ -96,20 +96,15 @@ def question_metrics(sources, relevant_sections, graph_stats=None, k_values=K_VA
 
 def mean(values):
     valid = [v for v in values if v is not None]
-    if not valid:
-        return None
-    return sum(valid) / len(valid)
+    return sum(valid) / len(valid) if valid else None
 
-def summarize(metrics_list, k_values=K_VALUES):
+def summarize(metrics_list):
     if not metrics_list:
         return {"n": 0}
-    out = {"n": len(metrics_list), "mrr": mean([m["mrr"] for m in metrics_list])}
-    for k in k_values:
-        for name in (f"recall@{k}", f"precision@{k}", f"ndcg@{k}"):
-            out[name] = mean([m[name] for m in metrics_list])
-    # a recall@ctx előtti rekordokban ezek a kulcsok hiányoznak -> None
-    for name in ("recall@ctx", "n_sections", "context_chars", "relevant_per_1k"):
-        out[name] = mean([m.get(name) for m in metrics_list])
+    out = {"n": len(metrics_list), "mrr": mean(m["mrr"] for m in metrics_list)}
+    names = [f"{name}@{k}" for k in K_VALUES for name in ("recall", "precision", "ndcg")]
+    for name in names + ["recall@ctx", "n_sections", "context_chars", "relevant_per_1k"]:
+        out[name] = mean(m[name] for m in metrics_list)
     out["graph_helped_count"] = sum(1 for m in metrics_list if m["graph"]["graph_helped"])
     out["graph_helped_ratio"] = out["graph_helped_count"] / len(metrics_list)
     out["graph_pulled_relevant_total"] = sum(m["graph"]["graph_pulled_relevant_count"] for m in metrics_list)

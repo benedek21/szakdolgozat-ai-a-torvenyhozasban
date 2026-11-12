@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import altair as alt
+import networkx as nx
 import numpy as np
 import pandas as pd
 import psycopg2
@@ -84,9 +85,7 @@ def explain(t):
                 "a valódi különbség lehet nulla is, ezért ebből nem állítható, hogy a KG jobb.")
     return re.sub(r"(\d)\.(\d)", r"\1,\2", out)
 
-
-
-VERDICT_ICON = {"a KG jobb": "", "nincs kimutatható különbség": "", "a rerank jobb": ""}
+VERDICTS = ["a KG jobb", "nincs kimutatható különbség", "a rerank jobb"]
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -114,7 +113,6 @@ if not REPORT.exists():
 
 report = load_report(REPORT.stat().st_mtime)
 meta, summary, paired = report["meta"], report["summary"], report["paired"]
-scores_meta = json.loads(SCORES.read_text(encoding="utf-8")).get("meta", {}) if SCORES.exists() else {}
 
 st.title("Mérési eredmények")
 reps = meta.get("repeats") or 1
@@ -240,7 +238,7 @@ if dec:
                      + base.mark_rule(strokeWidth=4).encode(
                          x=alt.X("ci_low:Q", title="KG − rerank különbség (pont: átlag, vonal: 95% CI)"), x2="ci_high:Q",
                          color=alt.Color("verdict:N", legend=None, scale=alt.Scale(
-                             domain=list(VERDICT_ICON), range=["#10B981", "#a3a3a3", "#ef4444"])))
+                             domain=VERDICTS, range=["#10B981", "#a3a3a3", "#ef4444"])))
                      + base.mark_point(filled=True, size=110, color="#e5e5e5").encode(
                          x="mean_diff:Q", tooltip=[alt.Tooltip("label:N", title="metrika"),
                                                    alt.Tooltip("mean_diff:Q", format="+.3f", title="átlagos különbség"),
@@ -256,7 +254,7 @@ if dec:
     for col, t in zip(cols, dec["tests"]):
         name, meaning = METRIC_TEXT.get(t["metric"], (t["metric"], ""))
         with col:
-            st.markdown(f"**{name}** {VERDICT_ICON.get(t['verdict'], '⚠️')}")
+            st.markdown(f"**{name}**" + ("" if t["verdict"] in VERDICTS else " ⚠️"))
             st.caption(meaning)
             st.metric("Átlagos különbség (KG − rerank)", f"{t['mean_diff']:+.3f}",
                       help=f"A {t['n']} kérdés mindegyikén kiszámoljuk a KG és a rerank értékének különbségét, "
@@ -374,7 +372,6 @@ LOUVAIN_SEED = 42       # rögzített: a csoportok futásról futásra azonosak
 @st.cache_data(ttl=600, show_spinner=False)
 def load_citation_structure():
     # a ma hatályos hivatkozási gráf láncai és csoportjai; ugyanaz a csomópont- és élszűrés, mint a graph_analysis.py-ban
-    import networkx as nx
     conn = psycopg2.connect(os.getenv("DATABASE_URL"))
     try:
         nodes = pd.read_sql("""
@@ -450,43 +447,39 @@ def load_citation_structure():
 
 
 st.subheader("A hivatkozási háló szerkezete: láncok és csoportok")
-try:
-    chains, node_depth, groups, cs, us = load_citation_structure()
-except ModuleNotFoundError:
-    st.info("Ehhez a részhez a networkx csomag kell a felület konténerében (`docker compose build frontend`).")
-else:
-    st.markdown(re.sub(r"(\d)\.(\d)", r"\1,\2",
-        f"A ma hatályos gráf **{cs['nodes']} szakaszból és {cs['edges']} hivatkozási élből** áll; {cs['isolated']} szakasz se nem "
-        f"hivatkozik, se rá nem hivatkoznak. **Láncok:** a leghosszabb hivatkozási lánc **{chains[0]['Hossz (él)']} él** hosszú "
-        f"(A hivatkozik B-re, B hivatkozik C-re, …); {cs['cycles']} helyen szakaszok kölcsönösen, körben hivatkoznak egymásra "
-        f"(a legnagyobb ilyen kör {cs['cycle_max']} szakasz), ezeket a lánc egy elemnek veszi. **Csoportok:** a Louvain-módszer "
-        f"**{len(groups)} csoportot** talál, a modularitás **{cs['modularity']:.3f}** (0 körül nincs csoportszerkezet, 0,3 fölött "
-        f"határozott); az összefüggő komponensek száma az izolált szakaszok nélkül {cs['components']}."))
-    a, b = st.columns(2)
-    with a:
-        st.markdown("**A leghosszabb, közös szakasz nélküli hivatkozási láncok**")
-        st.dataframe(pd.DataFrame(chains), use_container_width=True, hide_index=True)
-        dist = node_depth.value_counts().sort_index().rename_axis("hossz").reset_index(name="szakasz")
-        st.altair_chart(alt.Chart(dist).mark_bar(color="#3B82F6").encode(
-            x=alt.X("hossz:O", title="a szakaszból induló leghosszabb lánc hossza (él)", axis=alt.Axis(labelAngle=0)),
-            y=alt.Y("szakasz:Q", title="szakaszok száma"), tooltip=["hossz", "szakasz"]).properties(height=240), use_container_width=True)
-    with b:
-        st.markdown("**A legnagyobb csoportok**")
-        st.dataframe(groups.head(10), use_container_width=True, hide_index=True)
-        size = groups.head(15).melt("Csoport", ["ÁFA", "SZJA"], var_name="Törvény", value_name="szakasz")
-        st.altair_chart(alt.Chart(size).mark_bar().encode(
-            x=alt.X("Csoport:O", title="csoport (méret szerint)", axis=alt.Axis(labelAngle=0)), y=alt.Y("szakasz:Q", title="szakaszok száma"),
-            color=alt.Color("Törvény:N", scale=alt.Scale(domain=["ÁFA", "SZJA"], range=["#3B82F6", "#10B981"]), legend=alt.Legend(orient="bottom", title=None)),
-            tooltip=["Csoport", "Törvény", "szakasz"]).properties(height=240), use_container_width=True)
-    st.caption("Lánc: irányított út a hivatkozási gráfban; a hossza az élek száma. A kölcsönösen hivatkozó szakaszok (↔) egy elemnek "
-               "számítanak, különben a leghosszabb út nem volna egyértelmű. Csoport: olyan szakaszhalmaz, amelyen belül sűrűbb a "
-               f"hivatkozás, mint kifelé (Louvain, hivatkozásszámmal súlyozva, irány nélkül, rögzített véletlenmag: {LOUVAIN_SEED}). "
-               "A csoportok jellemző fejezete azt mutatja, mennyire követik a törvény saját szerkezetét.")
-    st.markdown(f"**A hivatkozások szintje.** A hivatkozási gráf csomópontja a szakasz. A tudásgráf {us['edges']} hivatkozási éléből "
-                f"**{us['with_unit']} ({us['with_unit'] / max(1, us['edges']):.0%})** a célszakaszon belüli bekezdést vagy pontot is megnevezi "
-                f"(ebből {us['with_point']} pontot vagy alpontot); ezt az él tárolja, és a tudásgráf-mód a hivatkozott bekezdés szövegét "
-                "adja a kontextusba. A többi hivatkozás a szakasz egészére mutat. A hivatkozó oldalon az egység a szakasz.")
-    st.dataframe(pd.DataFrame(us["top"]), use_container_width=False, hide_index=True)
+chains, node_depth, groups, cs, us = load_citation_structure()
+st.markdown(re.sub(r"(\d)\.(\d)", r"\1,\2",
+    f"A ma hatályos gráf **{cs['nodes']} szakaszból és {cs['edges']} hivatkozási élből** áll; {cs['isolated']} szakasz se nem "
+    f"hivatkozik, se rá nem hivatkoznak. **Láncok:** a leghosszabb hivatkozási lánc **{chains[0]['Hossz (él)']} él** hosszú "
+    f"(A hivatkozik B-re, B hivatkozik C-re, …); {cs['cycles']} helyen szakaszok kölcsönösen, körben hivatkoznak egymásra "
+    f"(a legnagyobb ilyen kör {cs['cycle_max']} szakasz), ezeket a lánc egy elemnek veszi. **Csoportok:** a Louvain-módszer "
+    f"**{len(groups)} csoportot** talál, a modularitás **{cs['modularity']:.3f}** (0 körül nincs csoportszerkezet, 0,3 fölött "
+    f"határozott); az összefüggő komponensek száma az izolált szakaszok nélkül {cs['components']}."))
+a, b = st.columns(2)
+with a:
+    st.markdown("**A leghosszabb, közös szakasz nélküli hivatkozási láncok**")
+    st.dataframe(pd.DataFrame(chains), use_container_width=True, hide_index=True)
+    dist = node_depth.value_counts().sort_index().rename_axis("hossz").reset_index(name="szakasz")
+    st.altair_chart(alt.Chart(dist).mark_bar(color="#3B82F6").encode(
+        x=alt.X("hossz:O", title="a szakaszból induló leghosszabb lánc hossza (él)", axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("szakasz:Q", title="szakaszok száma"), tooltip=["hossz", "szakasz"]).properties(height=240), use_container_width=True)
+with b:
+    st.markdown("**A legnagyobb csoportok**")
+    st.dataframe(groups.head(10), use_container_width=True, hide_index=True)
+    size = groups.head(15).melt("Csoport", ["ÁFA", "SZJA"], var_name="Törvény", value_name="szakasz")
+    st.altair_chart(alt.Chart(size).mark_bar().encode(
+        x=alt.X("Csoport:O", title="csoport (méret szerint)", axis=alt.Axis(labelAngle=0)), y=alt.Y("szakasz:Q", title="szakaszok száma"),
+        color=alt.Color("Törvény:N", scale=alt.Scale(domain=["ÁFA", "SZJA"], range=["#3B82F6", "#10B981"]), legend=alt.Legend(orient="bottom", title=None)),
+        tooltip=["Csoport", "Törvény", "szakasz"]).properties(height=240), use_container_width=True)
+st.caption("Lánc: irányított út a hivatkozási gráfban; a hossza az élek száma. A kölcsönösen hivatkozó szakaszok (↔) egy elemnek "
+           "számítanak, különben a leghosszabb út nem volna egyértelmű. Csoport: olyan szakaszhalmaz, amelyen belül sűrűbb a "
+           f"hivatkozás, mint kifelé (Louvain, hivatkozásszámmal súlyozva, irány nélkül, rögzített véletlenmag: {LOUVAIN_SEED}). "
+           "A csoportok jellemző fejezete azt mutatja, mennyire követik a törvény saját szerkezetét.")
+st.markdown(f"**A hivatkozások szintje.** A hivatkozási gráf csomópontja a szakasz. A tudásgráf {us['edges']} hivatkozási éléből "
+            f"**{us['with_unit']} ({us['with_unit'] / max(1, us['edges']):.0%})** a célszakaszon belüli bekezdést vagy pontot is megnevezi "
+            f"(ebből {us['with_point']} pontot vagy alpontot); ezt az él tárolja, és a tudásgráf-mód a hivatkozott bekezdés szövegét "
+            "adja a kontextusba. A többi hivatkozás a szakasz egészére mutat. A hivatkozó oldalon az egység a szakasz.")
+st.dataframe(pd.DataFrame(us["top"]), use_container_width=False, hide_index=True)
 
 st.subheader("A hivatkozási gráf időben")
 gm = load_graph_series()
