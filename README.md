@@ -22,7 +22,7 @@ Munkáját részletesen dokumentálja, és tegye közzé az implementációt rep
 
 **Előfeltételek**
 - Docker, Compose v2-vel
-- NVIDIA GPU  NVIDIA Container Toolkit
+- NVIDIA GPU | NVIDIA Container Toolkit
 - Git LFS: a `data/` mappa PDF-jei LFS-ben vannak
 - Legalább 50 GB szabad hely (image-ek, modellek, adatbázis)
 
