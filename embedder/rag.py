@@ -67,7 +67,7 @@ def detect_law_filter(query: str):
     return None if afa == szja else "AFA" if afa else "SZJA"
 
 def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
-    cursor.execute("SELECT '[1]'::vector;")
+    cursor.execute("SELECT '[1]'::vector;")        # betölti a pgvectort, különben a SET nem ismeri az ivfflat.probes-t
     cursor.execute(f"SET ivfflat.probes = {int(IVFFLAT_PROBES)};")
     law_sql = "AND l.topic = %s" if law_filter else ""
     d = target_date or datetime.date.today()
@@ -90,7 +90,7 @@ def search_dense(cursor, embedding, law_filter=None, limit=RETRIEVAL_LIMIT, targ
     return cursor.fetchall()
 
 def _rerank(query, candidates):
-    scores = get_reranker().predict([(query, row[4]) for row in candidates])
+    scores = get_reranker().predict([(query, row[4]) for row in candidates],batch_size=4)
     return [(*row, score) for score, row in sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)]
 
 def search_rerank(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_LIMIT, target_date=None):
@@ -177,15 +177,14 @@ def search_graphrag(cursor, embedding, query, law_filter=None, limit=RETRIEVAL_L
 
     seed_chars = sum(len(r[4]) for r in seeds)
     maps = graph_rag._law_maps(cursor)
-    seed_nodes = graph_rag.resolve_seed_nodes(cursor, seeds, maps=maps)
-    neighbours, gstats = graph_rag.expand_neighbours(cursor, seed_nodes, target_date=target_date, hops=GRAPH_HOPS,
-                                                       max_neighbours=GRAPH_MAX_NEIGHBOURS, maps=maps)
+    seed_nodes = graph_rag.resolve_seed_nodes(seeds, maps)
+    neighbours, gstats = graph_rag.expand_neighbours(cursor, seed_nodes, target_date, GRAPH_HOPS, GRAPH_MAX_NEIGHBOURS, maps)
     gstats["seed_chars"] = seed_chars
     if not neighbours:
         gstats.update({"used": False, "fallback_rerank": True})
         return seeds, gstats
 
-    rows, bstats = graph_rag.fetch_neighbour_texts(cursor, neighbours, target_date=target_date, char_budget=max(0, CONTEXT_CHAR_BUDGET - seed_chars))
+    rows, bstats = graph_rag.fetch_neighbour_texts(cursor, neighbours, target_date, max(0, CONTEXT_CHAR_BUDGET - seed_chars))
     gstats.update(bstats)
     gstats["nodes"], gstats["edges"] = graph_rag.subgraph(seed_nodes, rows, gstats.get("edges", []), maps)
     gstats.update({"used": bool(rows), "fallback_rerank": not rows})
