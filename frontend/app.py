@@ -295,12 +295,16 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# a keresési módok belső azonosítója és megjelenített neve
+MODE_LABELS = {"kg": "Tudásgráf", "graphrag": "Hivatkozási hálózat", "rerank": "rerank", "dense": "dense"}
+
 with st.sidebar:
     st.markdown("### Beállítások")
 
     selected_search_mode = st.selectbox(
         "Keresési mód",
-        options=["kg", "graphrag", "rerank", "dense"],
+        options=list(MODE_LABELS),
+        format_func=MODE_LABELS.get,
         index=0,
         help="A szemantikus keresés algoritmusának kiválasztása.",
     )
@@ -322,7 +326,7 @@ with st.sidebar:
         search_date = st.date_input("Hatályossági dátum", datetime.date.today(), min_value=datetime.date(2010, 1, 1), max_value=datetime.date(2030, 12, 31))
         st.info(f"Keresés: {search_date} állapot szerint")
         if selected_search_mode == "kg":
-            st.caption("Tudásgráf-mód: ha a dátumig nincs kész KG-futás, a keresés rerankra vált vissza.")
+            st.caption("Tudásgráf-mód: ha a dátumig nincs kész tudásgráf-futás, a keresés rerankra vált vissza.")
 
     st.divider()
 
@@ -433,7 +437,7 @@ def render_triad(triad: dict):
 def render_stats(stats: dict):
     """A keresés statisztikája: mód, idők, chunkok, és gráfos módban a gráf adatai."""
     st.caption(
-        f"{stats['search_mode'].upper()} · "
+        f"{MODE_LABELS.get(stats['search_mode'], stats['search_mode'])} · "
         f"keresés {stats['search_time']:.0f}ms · "
         f"generálás {stats['generation_time']:.1f}s · "
         f"{stats['chunks_processed']} chunk"

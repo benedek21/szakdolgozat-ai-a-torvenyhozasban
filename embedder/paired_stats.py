@@ -126,14 +126,14 @@ def decide(rows, primary=PRIMARY):
     for r, p in zip(prim, holm([r["wilcoxon_p"] for r in prim])):
         r["wilcoxon_p_holm_primary"] = p
         if r["ci_low"] > 0 and p is not None and p < ALPHA:
-            r["verdict"] = "a KG jobb"
+            r["verdict"] = "a tudásgráf jobb"
         elif r["ci_high"] < 0:
             r["verdict"] = "a rerank jobb"
         elif r["ci_low"] <= 0 <= r["ci_high"]:
             r["verdict"] = "nincs kimutatható különbség"
         else:
             r["verdict"] = "CI > 0, de a Wilcoxon (Holm) nem szignifikáns"
-    wins = [r["verdict"] == "a KG jobb" for r in prim]
+    wins = [r["verdict"] == "a tudásgráf jobb" for r in prim]
     overall = (("teljesül mindkét metrikán" if len(prim) == 2 else "teljesül minden metrikán") if all(wins) else
                "részleges: csak " + ", ".join(r["metric"] for r, w in zip(prim, wins) if w) if any(wins) else
                "nem teljesül")

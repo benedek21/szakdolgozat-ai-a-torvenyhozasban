@@ -1883,7 +1883,7 @@
           "sign_p": 9.313225746154785e-10,
           "wilcoxon_p_holm_table": 5.544216050172254e-07,
           "wilcoxon_p_holm_primary": 3.5016451795797084e-08,
-          "verdict": "a KG jobb"
+          "verdict": "a tudásgráf jobb"
         },
         {
           "a": "kg/full",
@@ -2265,7 +2265,7 @@
           "sign_p": 5.820766091346741e-11,
           "wilcoxon_p_holm_table": 8.814908450842059e-08,
           "wilcoxon_p_holm_primary": 1.0370480530402422e-08,
-          "verdict": "a KG jobb"
+          "verdict": "a tudásgráf jobb"
         },
         {
           "a": "kg/full",
@@ -3387,7 +3387,7 @@
             "wins": 35,
             "losses": 0,
             "ties": 44,
-            "verdict": "a KG jobb"
+            "verdict": "a tudásgráf jobb"
           },
           {
             "metric": "ndcg@10",
@@ -3401,7 +3401,7 @@
             "wins": 31,
             "losses": 0,
             "ties": 48,
-            "verdict": "a KG jobb"
+            "verdict": "a tudásgráf jobb"
           }
         ]
       }

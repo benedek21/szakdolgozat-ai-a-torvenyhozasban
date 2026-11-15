@@ -150,12 +150,12 @@ def citation_graph(day):
 
 st.title("Gráf")
 sb = st.sidebar
-kind = sb.radio("Gráf", ["Tudásgráf (KG)", "Hivatkozási gráf"])
+kind = sb.radio("Gráf", ["Tudásgráf", "Hivatkozási hálózat"])
 
-if kind == "Tudásgráf (KG)":
+if kind == "Tudásgráf":
     runs = query("SELECT id, snapshot_date, builder_version FROM kg_runs WHERE status = 'ready' ORDER BY snapshot_date DESC, id DESC;")
     if not runs:
-        st.warning("Nincs kész (ready) KG-futás.")
+        st.warning("Nincs kész tudásgráf-futás.")
         st.stop()
     today = datetime.date.today()
     default = next((i for i, r in enumerate(runs) if r[1] <= today), 0)
