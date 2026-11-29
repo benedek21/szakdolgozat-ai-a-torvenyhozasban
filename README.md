@@ -83,7 +83,7 @@ for i in $(docker exec szakdoga_db sh -c 'psql -At -U "$POSTGRES_USER" -d "$POST
 docker compose up -d frontend
 ```
 
-**4. Felület:** http://localhost:8501, pgAdmin: http://localhost:5050 (mindkettő csak a helyi gépről érhető el).
+**4. Felület:** http://localhost:8501, pgAdmin: http://localhost:5050 
 
 **Rögzített verziók.** A Python-csomagok a `requirements.txt` fájlokban, a Python-alapimage és a compose image-ei digesttel, a
 Hugging Face-modellek commit-revízióval (`embedder/rag.py`, `MODEL_REVISIONS`). Az Ollama-modellek csak címkével tölthetők le;
@@ -93,6 +93,7 @@ a `docker exec szakdoga_ollama ollama list` kimenetén az azonosító a mérése
 **BME VIK - Szakdolgozat (vitmal01)**
 
 **Készítette:** Horváth Benedek Ferenc ( NHIFES )
-Konzulens: dr. Gyires-Tóth Bálint
+
+Konzulens: dr. Gyires-Tóth Bálint egyetemi docens
 
 ---
