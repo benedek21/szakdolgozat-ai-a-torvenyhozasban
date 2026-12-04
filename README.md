@@ -23,7 +23,7 @@ Munkáját részletesen dokumentálja, és tegye közzé az implementációt rep
 **Előfeltételek**
 - Docker, Compose v2-vel
 - NVIDIA GPU | NVIDIA Container Toolkit
-- Git LFS: a `data/` mappa PDF-jei LFS-ben vannak
+- a két törvény 48 időállapotának PDF-je a Nemzeti Jogszabálytárból (lásd lent, **Adatok**)
 - Legalább 50 GB szabad hely (image-ek, modellek, adatbázis)
 
 **1. Klónozás**
@@ -31,8 +31,12 @@ Munkáját részletesen dokumentálja, és tegye közzé az implementációt rep
 ```bash
 git clone https://github.com/benedek21/szakdoga-ai-a-torvenyhozasban.git
 cd szakdoga-ai-a-torvenyhozasban
-git lfs pull
 ```
+
+**Adatok.** A jogszabály-PDF-ek nincsenek a repóban. A Nemzeti Jogszabálytárból (https://njt.jog.gov.hu) kell letölteni őket, időállapotonként egy PDF-et, és a fájlnév elejére a hatály kezdőnapját kell írni (`ÉÉÉÉ-HH-NN_afa.pdf`, `ÉÉÉÉ-HH-NN_szja.pdf`); a scraper a dátumot a fájlnévből olvassa. A dolgozat mérései az alábbi 48 időállapoton készültek (letöltés: 2026. október 15.).
+
+- `data/afa/` – 2007. évi CXXVII. törvény az általános forgalmi adóról (https://njt.jog.gov.hu/jogszabaly/2007-127-00-00), 22 fájl: `2010-01-01_afa.pdf`, `2011-01-01_afa.pdf`, `2012-01-01_afa.pdf`, `2013-01-01_afa.pdf`, `2014-01-01_afa.pdf`, `2015-01-01_afa.pdf`, `2016-01-01_afa.pdf`, `2017-01-01_afa.pdf`, `2018-01-01_afa.pdf`, `2019-01-01_afa.pdf`, `2020-01-01_afa.pdf`, `2021-01-04_afa.pdf`, `2022-01-01_afa.pdf`, `2023-01-01_afa.pdf`, `2024-01-02_afa.pdf`, `2025-01-02_afa.pdf`, `2026-01-01_afa.pdf`, `2026-07-01_afa.pdf`, `2026-07-31_afa.pdf`, `2026-09-01_afa.pdf`, `2026-09-15_afa.pdf`, `2027-01-01_afa.pdf`
+- `data/szja/` – 1995. évi CXVII. törvény a személyi jövedelemadóról (https://njt.jog.gov.hu/jogszabaly/1995-117-00-00), 26 fájl: `2010-01-01_szja.pdf`, `2011-01-01_szja.pdf`, `2012-01-01_szja.pdf`, `2013-01-01_szja.pdf`, `2014-01-01_szja.pdf`, `2015-01-01_szja.pdf`, `2016-01-01_szja.pdf`, `2016-01-11_szja.pdf`, `2017-01-01_szja.pdf`, `2018-01-01_szja.pdf`, `2019-01-01_szja.pdf`, `2020-01-01_szja.pdf`, `2021-01-02_szja.pdf`, `2022-01-01_szja.pdf`, `2023-01-01_szja.pdf`, `2024-01-01_szja.pdf`, `2025-01-02_szja.pdf`, `2026-01-01_szja.pdf`, `2026-02-28_szja.pdf`, `2026-05-14_szja.pdf`, `2026-06-24_szja.pdf`, `2026-07-24_szja.pdf`, `2026-08-31_szja.pdf`, `2026-09-19_szja.pdf`, `2026-10-01_szja.pdf`, `2027-01-01_szja.pdf`
 
 **2. `.env`.** A repó gyökerében lévő `.env` adja az adatbázis belépési adatait (`POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `POSTGRES_DB`), változtatás nélkül működik; az adatbázis csak a helyi gépről érhető el. Más jelszóhoz az építés előtt írd át.
@@ -50,7 +54,7 @@ PowerShellből `.\build_all.bat`. A szkript megkérdezi, hogy törölheti-e az a
 nélkül: `build_all.bat /y`.
 
 A szkript sorban:
-1. ellenőrzi, hogy van-e `.env`, és hogy a PDF-ek valódi fájlok-e, nem LFS-mutatók (ha azok, `git lfs pull` kell);
+1. ellenőrzi, hogy van-e `.env`, és hogy a `data/afa` és a `data/szja` mappában vannak-e PDF-ek;
 2. megépíti az image-eket, elindítja a `db` és az `ollama` szolgáltatást, és megvárja az adatbázist;
 3. letölti az Ollama-modelleket (`gemma3:4b`, `qwen2.5:7b`);
 4. mentést készít a meglévő adatbázisról: `data\snapshots\db_full_<időbélyeg>_build_all_elott.dump`;

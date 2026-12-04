@@ -9,8 +9,9 @@ rem Napló: data\snapshots\build_all.log  (a lépések teljes kimenete)
 cd /d "%~dp0"
 if not exist ".env" (echo HIBA: hiányzik a .env ^(POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB^) & exit /b 1)
 for /f "usebackq eol=# tokens=1,* delims==" %%a in (".env") do set "%%a=%%b"
-rem a PDF-ek Git LFS-ben vannak; LFS nélkül klónozva csak mutatófájlok, és üres adatbázis épülne
-findstr /s /m /c:"git-lfs.github.com/spec" "data\*.pdf" >nul && (echo HIBA: a data mappa PDF-jei Git LFS-mutatók. Futtasd: git lfs install, majd git lfs pull & exit /b 1)
+rem a PDF-ek nincsenek a repóban: a Nemzeti Jogszabálytárból kell letölteni őket (README, Adatok)
+if not exist "data\afa\*.pdf" (echo HIBA: a data\afa mappában nincs PDF. A letöltés módja a README Adatok részében. & exit /b 1)
+if not exist "data\szja\*.pdf" (echo HIBA: a data\szja mappában nincs PDF. A letöltés módja a README Adatok részében. & exit /b 1)
 
 if /i not "%~1"=="/y" (
     echo Ez TÖRLI a teljes adatbázist ^(%POSTGRES_DB%^) és mindent újraépít; előtte mentés készül a data\snapshots mappába.

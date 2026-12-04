@@ -1,5 +1,7 @@
 postgres_data/
 data/snapshots/
+# a jogszabály-PDF-ek nem kerülnek a repóba (README, Adatok)
+data/**/*.pdf
 __pycache__/
 model_cache/
 *.docx
