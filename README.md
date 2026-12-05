@@ -29,8 +29,8 @@ Munkáját részletesen dokumentálja, és tegye közzé az implementációt rep
 **1. Klónozás**
 
 ```bash
-git clone https://github.com/benedek21/szakdoga-ai-a-torvenyhozasban.git
-cd szakdoga-ai-a-torvenyhozasban
+git clone https://github.com/benedek21/szakdolgozat-ai-a-torvenyhozasban.git
+cd szakdolgozat-ai-a-torvenyhozasban
 ```
 
 **Adatok.** A jogszabály-PDF-ek nincsenek a repóban. A Nemzeti Jogszabálytárból (https://njt.jog.gov.hu) kell letölteni őket, időállapotonként egy PDF-et, és a fájlnév elejére a hatály kezdőnapját kell írni (`ÉÉÉÉ-HH-NN_afa.pdf`, `ÉÉÉÉ-HH-NN_szja.pdf`); a scraper a dátumot a fájlnévből olvassa. A dolgozat mérései az alábbi 48 időállapoton készültek (letöltés: 2026. október 15.).
